@@ -12,6 +12,7 @@
 #include <libkern/c++/OSOrderedSet.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSSymbol.h>
+#include <pexpert/pexpert.h>
 #include <sys/vnode.h>
 
 extern "C" uint32_t nx721j_apfs_match_trace();
@@ -24,12 +25,14 @@ constexpr UInt64 blockBytes = 4096;
 constexpr UInt32 maxBlocksPerRead = 16;
 constexpr IOByteCount stagingBytes = blockBytes * maxBlocksPerRead;
 constexpr unsigned probeSeconds = 45;
+constexpr unsigned userspaceProbeSeconds = 120;
 constexpr unsigned probeIntervalSeconds = 5;
 constexpr char apfsContentHint[] = "7C3457EF-0000-11AA-AA11-00306543ECAC";
 constexpr UInt32 mountStatusTag = 0x4e580000;
 constexpr UInt32 mountLogTag = 0x4e590000;
 constexpr int mountLogCapacity = 240;
 constexpr UInt32 mountAttempt = 34;
+constexpr UInt32 userspaceReady = 35;
 constexpr int mountCallbackStep = 8;
 enum ProbePhase : UInt32 {
   kProbePublished = 1,
@@ -476,18 +479,30 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   }
 
   UInt64 reportedTopology = 0;
+  int userspaceOption = 0;
+  const bool userspace = PE_parse_boot_argn("nx721j-usb-userspace", &userspaceOption, sizeof(userspaceOption)) &&
+                         userspaceOption == 1;
+  const unsigned sessionSeconds = userspace ? userspaceProbeSeconds : probeSeconds;
+  bool reportedUserspaceReady = false;
   bool mountAttempted = false;
   int mountError = 0;
   int readError = 0;
   int unmountError = 0;
   char devicePath[64];
-  for (unsigned elapsed = 0; elapsed < probeSeconds; elapsed += probeIntervalSeconds) {
+  for (unsigned elapsed = 0; elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
     const UInt64 topology = storageTopology(device, devicePath) | device->blockRequestTrace();
     if (!device->reportProbeProgress(*transport, topology & ~reportedTopology)) {
       break;
     }
     reportedTopology |= topology;
-    if (!mountAttempted && (topology & mountPrerequisites) == mountPrerequisites) {
+    const bool ready = (topology & mountPrerequisites) == mountPrerequisites;
+    if (userspace && ready && !reportedUserspaceReady) {
+      if (!device->reportMountStatus(*transport, userspaceReady)) {
+        break;
+      }
+      reportedUserspaceReady = true;
+    }
+    if (!userspace && ready && !mountAttempted) {
       if (!device->reportMountStatus(*transport, mountAttempt)) {
         break;
       }
@@ -527,7 +542,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   if (!read) {
     return 54;
   }
-  if (!mountAttempted || mountError || readError || unmountError) {
+  if (userspace ? !reportedUserspaceReady : (!mountAttempted || mountError || readError || unmountError)) {
     return 56;
   }
   return closed ? 0 : 55;
