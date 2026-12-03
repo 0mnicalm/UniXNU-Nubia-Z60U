@@ -46,6 +46,7 @@ concurrency:
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
+  NX721J_PINNED_USB_BUILD: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
 
 jobs:
   kernel:
@@ -55,14 +56,50 @@ jobs:
       - name: Checkout NX721J device repository
         uses: actions/checkout@v4
 
+      - name: Build the NX721J userspace APFS probe
+        if: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+        run: |
+          set -euo pipefail
+          out=build/nx721j-userspace-apfs
+          mkdir -p "$out"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -isysroot "$sdk" \
+            -std=c11 -D_DARWIN_C_SOURCE -Os -Wall -Wextra -Werror \
+            kits/nx721j/ApfsReadOnlyProbe.c -o "$out/apfs-readonly-probe"
+          codesign --force --sign - --pagesize 4096 --identifier org.unixnu.nx721j.apfs-probe "$out/apfs-readonly-probe"
+          codesign --verify --strict "$out/apfs-readonly-probe"
+          codesign --display --verbose=4 "$out/apfs-readonly-probe" 2> "$out/signature.txt"
+          grep -Fx 'Page size=4096' "$out/signature.txt"
+          xcrun otool -L "$out/apfs-readonly-probe" > "$out/dependencies.txt"
+          shasum -a 256 "$out/apfs-readonly-probe" > "$out/sha256.txt"
+
+      - name: Upload the NX721J userspace APFS probe
+        if: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nx721j-userspace-apfs-${{ github.run_number }}
+          path: build/nx721j-userspace-apfs/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Checkout official UniXNU
         uses: actions/checkout@v4
         with:
           repository: ${{ inputs.unixnu_repository || 'UniXNU/UniXNU' }}
           ref: ${{ inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
           path: unixnu
-          submodules: recursive
+          submodules: ${{ env.NX721J_PINNED_USB_BUILD == 'true' && 'false' || 'recursive' }}
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN || github.token }}
+
+      - name: Initialize pinned NX721J kernel submodules
+        if: ${{ env.NX721J_PINNED_USB_BUILD == 'true' }}
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d1559e69a1c181e68ecfe70a721bc0a436caf2e7
+          test "$(git rev-parse HEAD:drivers/NativeMetal)" = 6dcd4cbb69eb5625988706de42aa8ad3009b8ee7
+          # This kernel configuration does not build NativeMetal.
+          git -c submodule.drivers/NativeMetal.update=none submodule update --init --recursive
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -93,32 +130,6 @@ jobs:
           uname -m
           xcodebuild -version
           xcode-select -p
-
-      - name: Build the NX721J userspace APFS probe
-        if: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' }}
-        run: |
-          set -euo pipefail
-          out=build/nx721j-userspace-apfs
-          mkdir -p "$out"
-          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -isysroot "$sdk" \
-            -std=c11 -D_DARWIN_C_SOURCE -Os -Wall -Wextra -Werror \
-            kits/nx721j/ApfsReadOnlyProbe.c -o "$out/apfs-readonly-probe"
-          codesign --force --sign - --pagesize 4096 --identifier org.unixnu.nx721j.apfs-probe "$out/apfs-readonly-probe"
-          codesign --verify --strict "$out/apfs-readonly-probe"
-          codesign --display --verbose=4 "$out/apfs-readonly-probe" 2> "$out/signature.txt"
-          grep -Fx 'Page size=4096' "$out/signature.txt"
-          xcrun otool -L "$out/apfs-readonly-probe" > "$out/dependencies.txt"
-          shasum -a 256 "$out/apfs-readonly-probe" > "$out/sha256.txt"
-
-      - name: Upload the NX721J userspace APFS probe
-        if: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: nx721j-userspace-apfs-${{ github.run_number }}
-          path: build/nx721j-userspace-apfs/
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Select defconfig
         working-directory: unixnu
