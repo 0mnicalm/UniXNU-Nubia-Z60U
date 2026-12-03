@@ -98,8 +98,9 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = d1559e69a1c181e68ecfe70a721bc0a436caf2e7
           test "$(git rev-parse HEAD:drivers/NativeMetal)" = 6dcd4cbb69eb5625988706de42aa8ad3009b8ee7
-          # This kernel configuration does not build NativeMetal.
-          git -c submodule.drivers/NativeMetal.update=none submodule update --init --recursive
+          # Keep the exclusion for the recursive updates that unixnu runs later.
+          git config --local submodule.drivers/NativeMetal.update none
+          git submodule update --init --recursive
 
       - name: Set up Python
         uses: actions/setup-python@v5
