@@ -18,6 +18,7 @@
 extern "C" uint32_t nx721j_apfs_match_trace();
 extern "C" void nx721j_usb_apfs_user_publish(const char *devicePath);
 extern "C" int nx721j_usb_apfs_user_result();
+extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
@@ -64,6 +65,8 @@ enum MountStage : UInt32 {
   kMountFailureStep,
   kMountLogLength,
   kMountUserspaceResult,
+  kMountUserspaceExec,
+  kMountUserspaceDeviceAccess,
 };
 
 bool hasApfsPartitionPersonality(IOService *partition)
@@ -544,7 +547,14 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   if (launchProbe && userspaceResult < 0) {
     // Include a result submitted during the final sleep before the deadline.
     userspaceResult = nx721j_usb_apfs_user_result();
-    device->reportMountResult(*transport, kMountUserspaceResult, userspaceResult);
+    if (device->reportMountResult(*transport, kMountUserspaceResult, userspaceResult) &&
+        userspaceResult < 0) {
+      int deviceAccess = 0;
+      const int execResult = nx721j_usb_apfs_user_progress(&deviceAccess);
+      if (device->reportMountResult(*transport, kMountUserspaceExec, execResult)) {
+        device->reportMountResult(*transport, kMountUserspaceDeviceAccess, deviceAccess);
+      }
+    }
   }
   device->quiesce();
   const bool read = device->observedRead();
