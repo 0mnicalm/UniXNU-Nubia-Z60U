@@ -480,14 +480,17 @@
  	vnode_put(vp);
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -7182,6 +7182,10 @@
+@@ -7096,7 +7096,12 @@
+ 	 */
+ 	set_security_token(p, proc_ucred_unsafe(p));
  
- 			printf("load_init_program: attempting to load %s\n", launchd_path);
- 			error = load_init_program_at_path(p, (user_addr_t)scratch_addr, launchd_path);
-+			if (strcmp(launchd_suffix, "nx721j-apfs") == 0) {
-+				extern void nx721j_usb_apfs_user_note_exec(int);
-+				nx721j_usb_apfs_user_note_exec(error);
-+			}
- 			if (!error) {
- 				return;
- 			} else if (error != ENOENT) {
+-	return execve(p, &init_exec_args, retval);
++	error = execve(p, &init_exec_args, retval);
++	if (strcmp(path, "/usr/appleinternal/sbin/launchd.nx721j-apfs") == 0) {
++		extern void nx721j_usb_apfs_user_note_exec(int);
++		nx721j_usb_apfs_user_note_exec(error);
++	}
++	return error;
+ }
+ 
+ static const char * init_programs[] = {
