@@ -19,6 +19,7 @@ extern "C" uint32_t nx721j_apfs_match_trace();
 extern "C" void nx721j_usb_apfs_user_publish(const char *devicePath);
 extern "C" int nx721j_usb_apfs_user_result();
 extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess);
+extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
@@ -67,6 +68,7 @@ enum MountStage : UInt32 {
   kMountUserspaceResult,
   kMountUserspaceExec,
   kMountUserspaceDeviceAccess,
+  kMountUserspaceLogLength,
 };
 
 bool hasApfsPartitionPersonality(IOService *partition)
@@ -279,10 +281,10 @@ public:
     return reportMountStatus(transport, mountStatusTag | (stage << 8) | (static_cast<UInt32>(value) & 0xff));
   }
 
-  bool reportMountLog(Nx721jUsbBlockTransport &transport, const char *log, int length)
+  bool reportMountLog(Nx721jUsbBlockTransport &transport, MountStage stage, const char *log, int length)
   {
     if (length < 0 || length > mountLogCapacity ||
-        !reportMountResult(transport, kMountLogLength, length)) {
+        !reportMountResult(transport, stage, length)) {
       return false;
     }
     for (int i = 0; i < length; i += 2) {
@@ -535,7 +537,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
       if (!device->reportMountResult(*transport, kMountVolume, mountError) ||
           (mountError &&
            (!device->reportMountResult(*transport, kMountFailureStep, mountStep) ||
-            (mountStep == mountCallbackStep && !device->reportMountLog(*transport, mountLog, mountLogLength)))) ||
+            (mountStep == mountCallbackStep &&
+             !device->reportMountLog(*transport, kMountLogLength, mountLog, mountLogLength)))) ||
           (!mountError &&
            (!device->reportMountResult(*transport, kMountReadFile, readError) ||
             !device->reportMountResult(*transport, kMountUnmount, unmountError)))) {
@@ -551,8 +554,12 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         userspaceResult < 0) {
       int deviceAccess = 0;
       const int execResult = nx721j_usb_apfs_user_progress(&deviceAccess);
-      if (device->reportMountResult(*transport, kMountUserspaceExec, execResult)) {
-        device->reportMountResult(*transport, kMountUserspaceDeviceAccess, deviceAccess);
+      if (device->reportMountResult(*transport, kMountUserspaceExec, execResult) &&
+          device->reportMountResult(*transport, kMountUserspaceDeviceAccess, deviceAccess) &&
+          execResult == 0) {
+        char log[mountLogCapacity];
+        const int length = nx721j_usb_apfs_user_log(log, sizeof(log));
+        device->reportMountLog(*transport, kMountUserspaceLogLength, log, length);
       }
     }
   }

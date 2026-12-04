@@ -48,7 +48,7 @@
 +	if (log && log->msg_magic == MSG_MAGIC && log->msg_bufc &&
 +	    log->msg_bufx >= 0 && log->msg_bufx < log->msg_size) {
 +		position = log->msg_bufx;
-+		if (start >= 0 && start < log->msg_size) {
++		if (probe && start >= 0 && start < log->msg_size) {
 +			int length = position - start;
 +			if (length < 0) {
 +				length += log->msg_size;
@@ -254,7 +254,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2718,214 @@
+@@ -2607,6 +2718,232 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -266,14 +266,29 @@
 +static int nx721j_probe_result = -1;
 +static int nx721j_probe_exec = -1;
 +static int nx721j_probe_device_access;
++static int nx721j_probe_exec_log_start = -1;
 +
 +void nx721j_usb_apfs_user_note_exec(int status);
 +int nx721j_usb_apfs_user_progress(int *device_access);
++int nx721j_usb_apfs_user_log(char *log, int capacity);
 +
 +void
 +nx721j_usb_apfs_user_note_exec(int status)
 +{
++	if (status == 0) {
++		nx721j_probe_exec_log_start = nx721j_mount_log_position(-1, NULL);
++	}
 +	os_atomic_store(&nx721j_probe_exec, status, release);
++}
++
++int
++nx721j_usb_apfs_user_log(char *log, int capacity)
++{
++	struct nx721j_apfs_mount probe = { .log = log, .log_capacity = capacity };
++	if (os_atomic_load(&nx721j_probe_exec, acquire) == 0) {
++		nx721j_mount_log_position(nx721j_probe_exec_log_start, &probe);
++	}
++	return probe.log_length;
 +}
 +
 +int
@@ -313,6 +328,9 @@
 +{
 +#pragma unused(oidp, arg1, arg2)
 +	if (!nx721j_probe_caller(req)) {
++		if (req->p != PROC_NULL && proc_pid(req->p) == 1) {
++			os_atomic_cmpxchg(&nx721j_probe_device_access, 0, 3, release);
++		}
 +		return EPERM;
 +	}
 +	if (!os_atomic_load(&nx721j_probe_ready, acquire)) {
@@ -469,7 +487,7 @@
  }
  
  int
-@@ -14511,7 +14830,7 @@
+@@ -14511,7 +14848,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
