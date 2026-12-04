@@ -21,6 +21,7 @@ extern "C" int nx721j_usb_apfs_user_result();
 extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached);
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
+extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
@@ -73,6 +74,7 @@ enum MountStage : UInt32 {
   kMountUserspaceMain,
   kMountUserspaceThreadSample,
   kMountUserspaceThreadStack,
+  kMountUserspaceImage4,
 };
 
 bool hasApfsPartitionPersonality(IOService *partition)
@@ -569,8 +571,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         const int sampleLength = nx721j_usb_apfs_user_thread_sample(log, stackLog, sizeof(log), &stackLength);
         if (device->reportMountLog(*transport, kMountUserspaceThreadSample, log, sampleLength) &&
             (!sampleLength || device->reportMountLog(*transport, kMountUserspaceThreadStack, stackLog, stackLength))) {
-          const int length = nx721j_usb_apfs_user_log(log, sizeof(log));
-          device->reportMountLog(*transport, kMountUserspaceLogLength, log, length);
+          const int image4Length = nx721j_usb_apfs_image4_sample(log, sizeof(log));
+          if (device->reportMountLog(*transport, kMountUserspaceImage4, log, image4Length)) {
+            const int length = nx721j_usb_apfs_user_log(log, sizeof(log));
+            device->reportMountLog(*transport, kMountUserspaceLogLength, log, length);
+          }
         }
       }
     }

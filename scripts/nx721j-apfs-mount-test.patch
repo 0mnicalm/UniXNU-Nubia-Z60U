@@ -673,3 +673,84 @@
  void
  task_set_mach_kobj_filter_mask(task_t task, uint8_t *mask)
  {
+--- a/iokit/Kernel/IOService.cpp
++++ b/iokit/Kernel/IOService.cpp
+@@ -61,6 +61,7 @@
+ #include <kern/cs_blobs.h>
+ #include <mach/sync_policy.h>
+ #include <mach/thread_info.h>
++#include <os/atomic_private.h>
+ #include <IOKit/assert.h>
+ #include <sys/errno.h>
+ #include <sys/kdebug.h>
+@@ -6607,11 +6608,69 @@
+ 	return result;
+ }
+ 
++enum {
++	kNx721jAesWaitEntered = 1,
++	kNx721jAesWaitNoMatch,
++	kNx721jAesWaitMatched,
++};
++static uint64_t nx721j_aes_wait_tid;
++static uintptr_t nx721j_aes_wait_caller;
++static unsigned nx721j_aes_wait_phase;
++
++static int
++nx721j_matched_service(const char *name)
++{
++	OSDictionary *matching = IOService::serviceMatching(name, (OSDictionary *)NULL);
++	if (!matching) {
++		return -1;
++	}
++	IOService *service = IOService::copyMatchingService(matching);
++	matching->release();
++	if (!service) {
++		return 0;
++	}
++	service->release();
++	return 1;
++}
++
++extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
++
++int
++nx721j_usb_apfs_image4_sample(char *log, int capacity)
++{
++	const unsigned phase = os_atomic_load(&nx721j_aes_wait_phase, acquire);
++	const uint64_t tid = phase ? os_atomic_load(&nx721j_aes_wait_tid, relaxed) : 0;
++	const uintptr_t caller = phase ? nx721j_aes_wait_caller : 0;
++	const int aes = nx721j_matched_service("IOAESAccelerator");
++	const int image4 = nx721j_matched_service("AppleImage4");
++	const int length = snprintf(log, capacity,
++	    "IOAESAccelerator=%d AppleImage4=%d\n"
++	    "AES wait phase=%u tid=%llu caller=%lx\n",
++	    aes, image4, phase, (unsigned long long)tid, (unsigned long)caller);
++	return length < capacity ? length : capacity - 1;
++}
++
+ IOService *
+ IOService::waitForMatchingService( OSDictionary * matching,
+     uint64_t timeout)
+ {
+-	return IOService::waitForMatchingServiceWithToken(matching, timeout, NULL);
++	const OSString *requested = matching ?
++	    OSDynamicCast(OSString, matching->getObject(gIOProviderClassKey)) : NULL;
++	int enabled = 0;
++	const bool record = requested && requested->isEqualTo("IOAESAccelerator") &&
++	    PE_parse_boot_argn("nx721j-usb-launch-probe", &enabled, sizeof(enabled)) &&
++	    enabled == 1 &&
++	    os_atomic_cmpxchg(&nx721j_aes_wait_tid, 0, thread_tid(current_thread()), relaxed);
++	if (record) {
++		nx721j_aes_wait_caller = (uintptr_t)__builtin_extract_return_addr(__builtin_return_address(0));
++		os_atomic_store(&nx721j_aes_wait_phase, kNx721jAesWaitEntered, release);
++	}
++	IOService *result = IOService::waitForMatchingServiceWithToken(matching, timeout, NULL);
++	if (record) {
++		os_atomic_store(&nx721j_aes_wait_phase,
++		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
++	}
++	return result;
+ }
+ 
+ IOService *
