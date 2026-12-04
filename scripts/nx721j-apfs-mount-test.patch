@@ -565,11 +565,10 @@
  #include <kern/ipc_tt.h>
  #include <kern/host.h>
  #include <kern/clock.h>
-@@ -177,6 +178,11 @@
+@@ -177,6 +178,10 @@
  #include <libkern/OSDebug.h>
  #include <libkern/OSAtomic.h>
  #include <libkern/section_keywords.h>
-+#include <libkern/libkern.h>
 +
 +#if defined(HAS_APPLE_PAC)
 +#include <ptrauth.h>
@@ -577,7 +576,7 @@
  
  #include <mach-o/loader.h>
  #include <kdp/kdp_dyld.h>
-@@ -7686,6 +7692,90 @@
+@@ -7686,6 +7691,90 @@
  	return task->all_image_info_addr;
  }
  
