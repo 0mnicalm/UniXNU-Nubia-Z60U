@@ -254,7 +254,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2718,260 @@
+@@ -2607,6 +2718,261 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -273,7 +273,7 @@
 +void nx721j_usb_apfs_user_note_main(void);
 +int nx721j_usb_apfs_user_progress(int *device_access, int *main_reached);
 +int nx721j_usb_apfs_user_log(char *log, int capacity);
-+int nx721j_usb_apfs_user_thread_sample(char *log, int capacity);
++int nx721j_usb_apfs_user_thread_sample(char *info, char *stack_log, int capacity, int *stack_length);
 +
 +void
 +nx721j_usb_apfs_user_note_exec(int status)
@@ -295,14 +295,15 @@
 +}
 +
 +int
-+nx721j_usb_apfs_user_thread_sample(char *log, int capacity)
++nx721j_usb_apfs_user_thread_sample(char *info, char *stack_log, int capacity, int *stack_length)
 +{
-+	extern int nx721j_usb_apfs_task_sample(task_t, char *, int);
++	extern int nx721j_usb_apfs_task_sample(task_t, char *, char *, int, int *);
++	*stack_length = 0;
 +	proc_t process = proc_find(1);
 +	if (process == PROC_NULL) {
 +		return 0;
 +	}
-+	const int length = nx721j_usb_apfs_task_sample(proc_task(process), log, capacity);
++	const int length = nx721j_usb_apfs_task_sample(proc_task(process), info, stack_log, capacity, stack_length);
 +	proc_rele(process);
 +	return length;
 +}
@@ -515,7 +516,7 @@
  }
  
  int
-@@ -14511,7 +14876,7 @@
+@@ -14511,7 +14877,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
@@ -576,14 +577,14 @@
  
  #include <mach-o/loader.h>
  #include <kdp/kdp_dyld.h>
-@@ -7686,6 +7691,90 @@
+@@ -7686,6 +7691,95 @@
  	return task->all_image_info_addr;
  }
  
-+int nx721j_usb_apfs_task_sample(task_t task, char *log, int capacity);
++int nx721j_usb_apfs_task_sample(task_t task, char *info, char *stack_log, int capacity, int *stack_length);
 +
 +int
-+nx721j_usb_apfs_task_sample(task_t task, char *log, int capacity)
++nx721j_usb_apfs_task_sample(task_t task, char *info, char *stack_log, int capacity, int *stack_length)
 +{
 +#if defined(__arm64__)
 +	thread_t thread = THREAD_NULL;
@@ -601,7 +602,7 @@
 +	}
 +
 +	uint64_t pc = 0, lr = 0, sp = 0;
-+	uintptr_t frames[5] = {0};
++	uintptr_t frames[12] = {0};
 +	spl_t s = splsched();
 +	thread_lock(thread);
 +	const uint64_t tid = thread_tid(thread);
@@ -649,17 +650,22 @@
 +		frames[i] = (uintptr_t)ptrauth_strip((void *)frames[i], ptrauth_key_return_address);
 +	}
 +#endif
-+	const int length = snprintf(log, capacity,
++	const int length = snprintf(info, capacity,
 +	    "tid=%llu state=%x image_info=%llx\n"
-+	    "pc=%llx lr=%llx sp=%llx\n"
-+	    "wait=%llx frames=%lx %lx %lx %lx %lx\n",
++	    "pc=%llx lr=%llx sp=%llx\n",
 +	    (unsigned long long)tid, state, (unsigned long long)image_info,
-+	    (unsigned long long)pc, (unsigned long long)lr, (unsigned long long)sp,
++	    (unsigned long long)pc, (unsigned long long)lr, (unsigned long long)sp);
++	const int written = snprintf(stack_log, capacity,
++	    "wait=%llx frames=%lx %lx %lx %lx %lx %lx %lx %lx %lx %lx %lx %lx\n",
 +	    (unsigned long long)wait, (unsigned long)frames[0], (unsigned long)frames[1],
-+	    (unsigned long)frames[2], (unsigned long)frames[3], (unsigned long)frames[4]);
++	    (unsigned long)frames[2], (unsigned long)frames[3], (unsigned long)frames[4],
++	    (unsigned long)frames[5], (unsigned long)frames[6], (unsigned long)frames[7],
++	    (unsigned long)frames[8], (unsigned long)frames[9], (unsigned long)frames[10],
++	    (unsigned long)frames[11]);
++	*stack_length = written < capacity ? written : capacity - 1;
 +	return length < capacity ? length : capacity - 1;
 +#else
-+#pragma unused(task, log, capacity)
++#pragma unused(task, info, stack_log, capacity, stack_length)
 +	return 0;
 +#endif
 +}
