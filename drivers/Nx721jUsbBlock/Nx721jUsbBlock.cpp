@@ -16,6 +16,8 @@
 #include <sys/vnode.h>
 
 extern "C" uint32_t nx721j_apfs_match_trace();
+extern "C" void nx721j_usb_apfs_user_publish(const char *devicePath);
+extern "C" int nx721j_usb_apfs_user_result();
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
@@ -61,6 +63,7 @@ enum MountStage : UInt32 {
   kMountUnmount,
   kMountFailureStep,
   kMountLogLength,
+  kMountUserspaceResult,
 };
 
 bool hasApfsPartitionPersonality(IOService *partition)
@@ -482,8 +485,12 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   int userspaceOption = 0;
   const bool userspace = PE_parse_boot_argn("nx721j-usb-userspace", &userspaceOption, sizeof(userspaceOption)) &&
                          userspaceOption == 1;
+  int launchOption = 0;
+  const bool launchProbe = userspace &&
+      PE_parse_boot_argn("nx721j-usb-launch-probe", &launchOption, sizeof(launchOption)) && launchOption == 1;
   const unsigned sessionSeconds = userspace ? userspaceProbeSeconds : probeSeconds;
   bool reportedUserspaceReady = false;
+  int userspaceResult = -1;
   bool mountAttempted = false;
   int mountError = 0;
   int readError = 0;
@@ -501,6 +508,16 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         break;
       }
       reportedUserspaceReady = true;
+      if (launchProbe) {
+        nx721j_usb_apfs_user_publish(devicePath);
+      }
+    }
+    if (launchProbe && userspaceResult < 0) {
+      userspaceResult = nx721j_usb_apfs_user_result();
+      if (userspaceResult >= 0 &&
+          !device->reportMountResult(*transport, kMountUserspaceResult, userspaceResult)) {
+        break;
+      }
     }
     if (!userspace && ready && !mountAttempted) {
       if (!device->reportMountStatus(*transport, mountAttempt)) {
@@ -524,6 +541,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
     }
     IOSleep(probeIntervalSeconds * 1000);
   }
+  if (launchProbe && userspaceResult < 0) {
+    // Include a result submitted during the final sleep before the deadline.
+    userspaceResult = nx721j_usb_apfs_user_result();
+    device->reportMountResult(*transport, kMountUserspaceResult, userspaceResult);
+  }
   device->quiesce();
   const bool read = device->observedRead();
   const bool terminationRequested = device->terminate();
@@ -544,6 +566,9 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   }
   if (userspace ? !reportedUserspaceReady : (!mountAttempted || mountError || readError || unmountError)) {
     return 56;
+  }
+  if (launchProbe && userspaceResult != 0) {
+    return 57;
   }
   return closed ? 0 : 55;
 }

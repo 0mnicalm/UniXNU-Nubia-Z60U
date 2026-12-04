@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <unistd.h>
 
 // The 21H461 restore helper passes the device pointer, flags and live-volume
@@ -69,16 +70,16 @@ static int verify_file(int fd)
     return 0;
 }
 
-int main(int argc, char **argv)
+static int run_probe(const char *device)
 {
-    if (argc != 2 || strncmp(argv[1], "/dev/disk", 9) ||
-        !argv[1][9] || strspn(argv[1] + 9, "0123456789s") != strlen(argv[1] + 9)) {
-        fprintf(stderr, "usage: %s /dev/diskNsNsN\n", argv[0]);
+    if (strncmp(device, "/dev/disk", 9) ||
+        !device[9] || strspn(device + 9, "0123456789s") != strlen(device + 9)) {
+        fprintf(stderr, "NX721J expected a BSD disk path\n");
         return 2;
     }
     struct stat node;
     struct statfs covered;
-    if (lstat(argv[1], &node) || !S_ISBLK(node.st_mode)) {
+    if (lstat(device, &node) || !S_ISBLK(node.st_mode)) {
         fprintf(stderr, "NX721J expected an APFS block device\n");
         return 2;
     }
@@ -89,7 +90,7 @@ int main(int argc, char **argv)
     }
 
     const int flags = MNT_RDONLY | MNT_NODEV | MNT_NOSUID | MNT_NOEXEC | MNT_DONTBROWSE;
-    struct MountArguments args = { .device = argv[1], .flags = (uint64_t)flags, .mode = 1 };
+    struct MountArguments args = { .device = device, .flags = (uint64_t)flags, .mode = 1 };
     if (mount("apfs", mount_point, flags, &args)) {
         perror("NX721J APFS mount");
         return 3;
@@ -110,4 +111,47 @@ int main(int argc, char **argv)
     }
     puts("NX721J APFS unmounted");
     return result ? 4 : 0;
+}
+
+static int wait_for_probe_device(void)
+{
+    for (unsigned attempt = 0; attempt < 60; ++attempt) {
+        char device[64] = {0};
+        size_t bytes = sizeof(device);
+        if (sysctlbyname("kern.nx721j_apfs_probe_device", device, &bytes, NULL, 0) == 0) {
+            return bytes && bytes <= sizeof(device) && device[bytes - 1] == '\0'
+                ? run_probe(device) : 6;
+        }
+        if (errno != EAGAIN && errno != EINTR) {
+            perror("NX721J probe device sysctl");
+            return 6;
+        }
+        sleep(1);
+    }
+    return 6;
+}
+
+int main(int argc, char **argv)
+{
+    if (getpid() != 1) {
+        if (argc != 2) {
+            fprintf(stderr, "usage: %s /dev/diskNsNsN\n", argv[0]);
+            return 2;
+        }
+        return run_probe(argv[1]);
+    }
+
+    int result = wait_for_probe_device();
+    if (sysctlbyname("kern.nx721j_apfs_probe_result", NULL, NULL, &result, sizeof(result))) {
+        perror("NX721J probe result sysctl");
+    }
+    fflush(NULL);
+    static char launchd[] = "/sbin/launchd";
+    argv[0] = launchd;
+    execv(launchd, argv);
+    perror("NX721J launchd handoff");
+    // PID 1 must remain alive if the normal init executable cannot be loaded.
+    for (;;) {
+        pause();
+    }
 }

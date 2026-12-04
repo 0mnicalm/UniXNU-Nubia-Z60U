@@ -254,11 +254,81 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2718,119 @@
+@@ -2607,6 +2718,189 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
 +}
++
++/* The dedicated development boot uses these sysctls solely as a PID 1 mailbox. */
++static char nx721j_probe_device[64];
++static int nx721j_probe_ready;
++static int nx721j_probe_result = -1;
++
++void nx721j_usb_apfs_user_publish(const char *device);
++int nx721j_usb_apfs_user_result(void);
++
++void
++nx721j_usb_apfs_user_publish(const char *device)
++{
++	strlcpy(nx721j_probe_device, device, sizeof(nx721j_probe_device));
++	os_atomic_store(&nx721j_probe_ready, 1, release);
++}
++
++int
++nx721j_usb_apfs_user_result(void)
++{
++	return os_atomic_load(&nx721j_probe_result, acquire);
++}
++
++static bool
++nx721j_probe_caller(struct sysctl_req *req)
++{
++	int enabled = 0;
++	return req->p != PROC_NULL && proc_pid(req->p) == 1 &&
++	       PE_parse_boot_argn("nx721j-usb-launch-probe", &enabled, sizeof(enabled)) &&
++	       enabled == 1;
++}
++
++static int
++nx721j_probe_device_sysctl SYSCTL_HANDLER_ARGS
++{
++#pragma unused(oidp, arg1, arg2)
++	if (!nx721j_probe_caller(req)) {
++		return EPERM;
++	}
++	if (!os_atomic_load(&nx721j_probe_ready, acquire)) {
++		return EAGAIN;
++	}
++	return SYSCTL_OUT(req, nx721j_probe_device, strlen(nx721j_probe_device) + 1);
++}
++
++static int
++nx721j_probe_result_sysctl SYSCTL_HANDLER_ARGS
++{
++#pragma unused(oidp, arg1, arg2)
++	if (!nx721j_probe_caller(req)) {
++		return EPERM;
++	}
++	int result;
++	if (!req->newptr || req->newlen != sizeof(result)) {
++		return EINVAL;
++	}
++	int error = SYSCTL_IN(req, &result, sizeof(result));
++	if (error) {
++		return error;
++	}
++	if ((result != 0 && (result < 2 || result > 6)) ||
++	    (result != 6 && !os_atomic_load(&nx721j_probe_ready, acquire))) {
++		return EINVAL;
++	}
++	return os_atomic_cmpxchg(&nx721j_probe_result, -1, result, release) ? 0 : EALREADY;
++}
++
++SYSCTL_PROC(_kern, OID_AUTO, nx721j_apfs_probe_device, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED,
++    0, 0, nx721j_probe_device_sysctl, "A", "NX721J read-only APFS diagnostic device");
++SYSCTL_PROC(_kern, OID_AUTO, nx721j_apfs_probe_result, CTLTYPE_INT | CTLFLAG_WR | CTLFLAG_LOCKED,
++    0, 0, nx721j_probe_result_sysctl, "I", "NX721J read-only APFS diagnostic result");
 +
 +static int
 +nx721j_read_system_version(mount_t mp, vfs_context_t ctx)
@@ -374,7 +444,7 @@
  }
  
  int
-@@ -14511,7 +14735,7 @@
+@@ -14511,7 +14805,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
