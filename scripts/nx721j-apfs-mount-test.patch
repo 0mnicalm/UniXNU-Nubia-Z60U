@@ -254,7 +254,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2718,232 @@
+@@ -2607,6 +2718,246 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -265,11 +265,13 @@
 +static int nx721j_probe_ready;
 +static int nx721j_probe_result = -1;
 +static int nx721j_probe_exec = -1;
++static int nx721j_probe_main;
 +static int nx721j_probe_device_access;
 +static int nx721j_probe_exec_log_start = -1;
 +
 +void nx721j_usb_apfs_user_note_exec(int status);
-+int nx721j_usb_apfs_user_progress(int *device_access);
++void nx721j_usb_apfs_user_note_main(void);
++int nx721j_usb_apfs_user_progress(int *device_access, int *main_reached);
 +int nx721j_usb_apfs_user_log(char *log, int capacity);
 +
 +void
@@ -292,10 +294,22 @@
 +}
 +
 +int
-+nx721j_usb_apfs_user_progress(int *device_access)
++nx721j_usb_apfs_user_progress(int *device_access, int *main_reached)
 +{
 +	*device_access = os_atomic_load(&nx721j_probe_device_access, acquire);
++	*main_reached = os_atomic_load(&nx721j_probe_main, acquire);
 +	return os_atomic_load(&nx721j_probe_exec, acquire);
++}
++
++void
++nx721j_usb_apfs_user_note_main(void)
++{
++	int enabled = 0;
++	if (os_atomic_load(&nx721j_probe_exec, acquire) == 0 &&
++	    PE_parse_boot_argn("nx721j-usb-launch-probe", &enabled, sizeof(enabled)) &&
++	    enabled == 1) {
++		os_atomic_store(&nx721j_probe_main, 1, release);
++	}
 +}
 +
 +void nx721j_usb_apfs_user_publish(const char *device);
@@ -487,7 +501,7 @@
  }
  
  int
-@@ -14511,7 +14848,7 @@
+@@ -14511,7 +14862,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
@@ -512,3 +526,18 @@
  }
  
  static const char * init_programs[] = {
+--- a/bsd/kern/kern_prot.c
++++ b/bsd/kern/kern_prot.c
+@@ -218,6 +218,12 @@
+ {
+ 	proc_t pt;
+ 	int refheld = 0;
++
++	/* Observe the dedicated APFS probe's marker without changing the syscall result. */
++	if (uap->pid == -721 && proc_pid(p) == 1) {
++		extern void nx721j_usb_apfs_user_note_main(void);
++		nx721j_usb_apfs_user_note_main();
++	}
+ 
+ 	pt = p;
+ 	if (uap->pid == 0) {

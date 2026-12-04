@@ -141,6 +141,8 @@ int main(int argc, char **argv)
         return run_probe(argv[1]);
     }
 
+    // The kernel records this read-only getpgid call after the probe enters main.
+    (void)getpgid(-721);
     int result = wait_for_probe_device();
     if (sysctlbyname("kern.nx721j_apfs_probe_result", NULL, NULL, &result, sizeof(result))) {
         perror("NX721J probe result sysctl");
