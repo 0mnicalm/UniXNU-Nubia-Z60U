@@ -39,6 +39,10 @@ on:
         description: Verify the pinned 21H461 NativeAES provider in the USB diagnostic kernel
         type: boolean
         default: false
+      native_aes_link_only:
+        description: Link the same NativeAES provider without its IOKit personality
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,8 +54,9 @@ concurrency:
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
-  NX721J_PINNED_USB_BUILD: ${{ (github.ref == 'refs/heads/codex/nx721j-usb-block' || github.ref == 'refs/heads/codex/nx721j-native-aes' || inputs.native_aes) && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
-  NX721J_NATIVE_AES: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes' || inputs.native_aes }}
+  NX721J_PINNED_USB_BUILD: ${{ (github.ref == 'refs/heads/codex/nx721j-usb-block' || github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || inputs.native_aes || inputs.native_aes_link_only) && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
+  NX721J_NATIVE_AES: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || inputs.native_aes || inputs.native_aes_link_only }}
+  NX721J_NATIVE_AES_LINK_ONLY: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || inputs.native_aes_link_only }}
 
 jobs:
   kernel:
@@ -115,6 +120,21 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Suppress only the NativeAES matching entry
+        if: ${{ env.NX721J_NATIVE_AES_LINK_ONLY == 'true' }}
+        working-directory: unixnu
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          patch = Path("patches/xnu/native-aes-personality.patch")
+          text = patch.read_text()
+          guard = "+#if defined(XNU_NATIVE_AES) && XNU_NATIVE_AES\n"
+          if text.count(guard) != 1:
+              raise SystemExit("NativeAES matching guard changed in pinned XNU patch")
+          patch.write_text(text.replace(guard, "+#if 0 /* NX721J link-only control */\n"))
+          PY
 
       - name: Install host tools
         run: |
@@ -386,7 +406,9 @@ jobs:
           ./unixnu build kernel "${args[@]}" -D "$GITHUB_WORKSPACE"
           python3 "$audit" "${audit_args[@]}" --linked > "$driver/linked-storage-abi.json"
           if [ "$NX721J_NATIVE_AES" = true ]; then
-            python3 "$aes_audit" "$kernel" "$bindings" --linked > "$driver/native-aes-linked.json"
+            mode=(--linked)
+            if [ "$NX721J_NATIVE_AES_LINK_ONLY" = true ]; then mode+=(--expect-no-personality); fi
+            python3 "$aes_audit" "$kernel" "$bindings" "${mode[@]}" > "$driver/native-aes-linked.json"
           fi
           if [ "$GITHUB_REF" = refs/heads/codex/nx721j-usb-block ] || [ "$NX721J_NATIVE_AES" = true ]; then
             set -o pipefail

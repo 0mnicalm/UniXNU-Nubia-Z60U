@@ -22,7 +22,10 @@ def main():
     parser.add_argument("kernel", type=Path)
     parser.add_argument("bindings", type=Path)
     parser.add_argument("--linked", action="store_true")
+    parser.add_argument("--expect-no-personality", action="store_true")
     args = parser.parse_args()
+    if args.expect_no_personality and not args.linked:
+        parser.error("--expect-no-personality requires --linked")
 
     plan = json.loads(args.kernel.with_suffix(".json").read_text(encoding="utf-8"))
     image = args.kernel.read_bytes()
@@ -45,6 +48,7 @@ def main():
         if not any(row["va"] <= address < row["va"] + row["size"] for row in extents):
             raise SystemExit(f"{name} resolves outside the 21H461 crypto family")
 
+    personality_present = b"= NativeAES;" in image
     if args.linked:
         symbols = set(subprocess.check_output(
             ["llvm-nm", "--defined-only", "--just-symbol-name", str(args.kernel)], text=True
@@ -52,8 +56,8 @@ def main():
         missing = {START, *CHECKPOINTS} - symbols
         if missing:
             raise SystemExit(f"Missing NativeAES symbols: {', '.join(sorted(missing))}")
-        if b"= NativeAES;" not in image:
-            raise SystemExit("NativeAES IOKit personality is absent")
+        if personality_present == args.expect_no_personality:
+            raise SystemExit("NativeAES IOKit personality differs from the selected mode")
 
     print(json.dumps({
         "kernel_sha256": digest,
@@ -61,6 +65,7 @@ def main():
         "binding_count": len(bindings),
         "bindings_sha256": binding_digest,
         "native_aes_linked": args.linked,
+        "native_aes_personality": personality_present,
     }, indent=2))
 
 
