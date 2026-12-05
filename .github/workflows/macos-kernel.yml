@@ -35,6 +35,10 @@ on:
         description: Compile the independent NX721J USB block driver object
         type: boolean
         default: false
+      native_aes:
+        description: Verify the pinned 21H461 NativeAES provider in the USB diagnostic kernel
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,7 +50,8 @@ concurrency:
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
-  NX721J_PINNED_USB_BUILD: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
+  NX721J_PINNED_USB_BUILD: ${{ (github.ref == 'refs/heads/codex/nx721j-usb-block' || github.ref == 'refs/heads/codex/nx721j-native-aes' || inputs.native_aes) && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
+  NX721J_NATIVE_AES: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes' || inputs.native_aes }}
 
 jobs:
   kernel:
@@ -56,8 +61,12 @@ jobs:
       - name: Checkout NX721J device repository
         uses: actions/checkout@v4
 
+      - name: Verify NativeAES build selection
+        if: ${{ env.NX721J_NATIVE_AES == 'true' }}
+        run: test "$NX721J_PINNED_USB_BUILD" = true
+
       - name: Build the NX721J userspace APFS probe
-        if: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+        if: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
         run: |
           set -euo pipefail
           out=build/nx721j-userspace-apfs
@@ -74,7 +83,7 @@ jobs:
           shasum -a 256 "$out/apfs-readonly-probe" > "$out/sha256.txt"
 
       - name: Upload the NX721J userspace APFS probe
-        if: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+        if: ${{ github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: nx721j-userspace-apfs-${{ github.run_number }}
@@ -143,7 +152,7 @@ jobs:
             corecrypto-2023 -D "$GITHUB_WORKSPACE"
 
       - name: Fetch the USB block storage headers
-        if: ${{ inputs.usb_block || github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+        if: ${{ inputs.usb_block || github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
         working-directory: unixnu
         run: |
           ./unixnu fetch IOStorageFamily -D "$GITHUB_WORKSPACE"
@@ -161,13 +170,13 @@ jobs:
           ./unixnu build kernel "${args[@]}" -D "$GITHUB_WORKSPACE"
 
       - name: Build the experimental PMGR kernel
-        if: ${{ inputs.pmgr || inputs.ufs_passive || inputs.ufs_read_one || github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+        if: ${{ inputs.pmgr || inputs.ufs_passive || inputs.ufs_read_one || github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
         working-directory: unixnu
         env:
           IPSW_URL: ${{ inputs.ipsw_url }}
           GITHUB_TOKEN: ${{ github.token }}
-          UFS_PASSIVE: ${{ inputs.ufs_passive || inputs.ufs_read_one || github.ref == 'refs/heads/codex/nx721j-usb-block' }}
-          UFS_READ_ONE: ${{ inputs.ufs_read_one || github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+          UFS_PASSIVE: ${{ inputs.ufs_passive || inputs.ufs_read_one || github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
+          UFS_READ_ONE: ${{ inputs.ufs_read_one || github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
         run: |
           if [ "$UFS_READ_ONE" = true ]; then
             export NX721J_UFS_READ_ONE_SOURCE="$GITHUB_WORKSPACE/scripts/nx721j-ufs-read-one.inc"
@@ -276,7 +285,7 @@ jobs:
             }'
 
       - name: Compile the NX721J USB block component
-        if: ${{ inputs.usb_block || github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+        if: ${{ inputs.usb_block || github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
         working-directory: unixnu
         run: |
           set -o pipefail
@@ -296,12 +305,12 @@ jobs:
             "$driver/Nx721jUsbBlock.o" "${kernels[0]}" | tee "$driver/imports.log"
 
       - name: Link and verify the NX721J USB block component
-        if: ${{ inputs.usb_block || github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+        if: ${{ inputs.usb_block || github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
         working-directory: unixnu
         env:
           IPSW_URL: ${{ inputs.ipsw_url }}
           GITHUB_TOKEN: ${{ github.token }}
-          UFS_READ_ONE: ${{ inputs.ufs_read_one || github.ref == 'refs/heads/codex/nx721j-usb-block' }}
+          UFS_READ_ONE: ${{ inputs.ufs_read_one || github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true' }}
         run: |
           if [ "$UFS_READ_ONE" = true ]; then
             export NX721J_UFS_READ_ONE_SOURCE="$GITHUB_WORKSPACE/scripts/nx721j-ufs-read-one.inc"
@@ -316,6 +325,30 @@ jobs:
           driver="$PWD/${drivers[0]}"
           tree="$(dirname "$(dirname "$driver")")"
           kernel="${kernels[0]}"
+          if [ "$NX721J_NATIVE_AES" = true ]; then
+            test "$(git rev-parse HEAD:drivers/NativeAES)" = a34964b8c2fec2e83c8e4f68fb7d6fb7e4b2227b
+            bindings="$tree/scripts/data/native-aes-original-bindings.S"
+            aes_audit="$GITHUB_WORKSPACE/scripts/check-nx721j-native-aes.py"
+            python3 "$aes_audit" "$kernel" "$bindings" > "$driver/native-aes-input.json"
+            python3 - "$GITHUB_WORKSPACE" <<'PY'
+          from pathlib import Path
+          import sys
+
+          device = Path(sys.argv[1])
+          config = device / "configs/nx721j_probe_defconfig"
+          text = config.read_text()
+          if "CONFIG_XNU_NATIVE_AES" in text:
+              raise SystemExit("NativeAES option already present")
+          board = device / "board.toml"
+          board_text = board.read_text()
+          anchor = '  "build-libpthread-kernel.py",\n'
+          if board_text.count(anchor) != 1 or "build-native-aes-bindings.py" in board_text:
+              raise SystemExit("Unexpected NativeAES archive list")
+          config.write_text(text.rstrip() + "\nCONFIG_XNU_NATIVE_AES=y\n")
+          board.write_text(board_text.replace(anchor, anchor +
+              '  "build-arm-driver.py NativeAES",\n  "build-native-aes-bindings.py",\n'))
+          PY
+          fi
           audit="$GITHUB_WORKSPACE/scripts/audit-nx721j-usb-storage-abi.py"
           audit_args=("$driver/Nx721jUsbBlock.o" "$kernel" --native-prelink "$tree/kits/NativePrelink")
           python3 "$audit" "${audit_args[@]}" > "$driver/storage-abi.json"
@@ -352,7 +385,10 @@ jobs:
           if [ -n "$IPSW_URL" ]; then args+=(--ipsw "$IPSW_URL"); fi
           ./unixnu build kernel "${args[@]}" -D "$GITHUB_WORKSPACE"
           python3 "$audit" "${audit_args[@]}" --linked > "$driver/linked-storage-abi.json"
-          if [ "$GITHUB_REF" = refs/heads/codex/nx721j-usb-block ]; then
+          if [ "$NX721J_NATIVE_AES" = true ]; then
+            python3 "$aes_audit" "$kernel" "$bindings" --linked > "$driver/native-aes-linked.json"
+          fi
+          if [ "$GITHUB_REF" = refs/heads/codex/nx721j-usb-block ] || [ "$NX721J_NATIVE_AES" = true ]; then
             set -o pipefail
             llvm-nm --defined-only --just-symbol-name "$kernel" | awk '
               $0 == "__ZN9NativeUfs5startEP9IOService" { start=1 }
@@ -369,7 +405,7 @@ jobs:
           cp "${kernel%.macho}.json" "$driver/kernel-usb-link-check.json"
 
       - name: Upload USB block object and build logs
-        if: ${{ always() && (inputs.usb_block || github.ref == 'refs/heads/codex/nx721j-usb-block') }}
+        if: ${{ always() && (inputs.usb_block || github.ref == 'refs/heads/codex/nx721j-usb-block' || env.NX721J_NATIVE_AES == 'true') }}
         uses: actions/upload-artifact@v4
         with:
           name: nx721j-usb-block-${{ github.run_number }}
@@ -380,6 +416,7 @@ jobs:
             unixnu/out/*/tree/build/nx721j-usb-block/imports.log
             unixnu/out/*/tree/build/nx721j-usb-block/storage-abi.json
             unixnu/out/*/tree/build/nx721j-usb-block/linked-storage-abi.json
+            unixnu/out/*/tree/build/nx721j-usb-block/native-aes-*.json
             unixnu/out/*/tree/build/nx721j-usb-block/kernel-usb-link-check.*
           if-no-files-found: ignore
           retention-days: 7
