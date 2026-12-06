@@ -9,6 +9,9 @@
 #include <IOKit/storage/IOBlockStorageDevice.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSDictionary.h>
+#if defined(NX721J_NATIVE_AES_DELAYED)
+#include <libkern/c++/OSNumber.h>
+#endif
 #include <libkern/c++/OSOrderedSet.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSSymbol.h>
@@ -76,6 +79,40 @@ enum MountStage : UInt32 {
   kMountUserspaceThreadStack,
   kMountUserspaceImage4,
 };
+
+#if defined(NX721J_NATIVE_AES_DELAYED)
+bool addNativeAesPersonality()
+{
+  auto *drivers = OSArray::withCapacity(1);
+  auto *entry = OSDictionary::withCapacity(4);
+  auto *serviceClass = OSString::withCString("NativeAES");
+  auto *providerClass = OSString::withCString("IOResources");
+  auto *resource = OSString::withCString("IOBSD");
+  auto *score = OSNumber::withNumber(1000ULL, 32);
+  const bool added = gIOCatalogue && drivers && entry && serviceClass && providerClass &&
+      resource && score && entry->setObject("IOClass", serviceClass) &&
+      entry->setObject("IOProviderClass", providerClass) &&
+      entry->setObject("IOResourceMatch", resource) && entry->setObject("IOProbeScore", score) &&
+      drivers->setObject(entry) && gIOCatalogue->addDrivers(drivers, true);
+  if (score) score->release();
+  if (resource) resource->release();
+  if (providerClass) providerClass->release();
+  if (serviceClass) serviceClass->release();
+  if (entry) entry->release();
+  if (drivers) drivers->release();
+  return added;
+}
+
+unsigned nativeAesStage()
+{
+  auto *resources = IOService::getResourceService();
+  auto *property = resources ? resources->copyProperty("NX721JNativeAESStage") : nullptr;
+  auto *stage = OSDynamicCast(OSNumber, property);
+  const unsigned value = stage ? stage->unsigned32BitValue() : 0;
+  if (property) property->release();
+  return value;
+}
+#endif
 
 bool hasApfsPartitionPersonality(IOService *partition)
 {
@@ -506,6 +543,13 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   int mountError = 0;
   int readError = 0;
   int unmountError = 0;
+#if defined(NX721J_NATIVE_AES_DELAYED)
+  bool aesRequested = false;
+  unsigned aesStage = 0;
+  const auto reportAes = [&](const char *message) {
+    return device->reportMountLog(*transport, kMountUserspaceImage4, message, __builtin_strlen(message));
+  };
+#endif
   char devicePath[64];
   for (unsigned elapsed = 0; elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
     const UInt64 topology = storageTopology(device, devicePath) | device->blockRequestTrace();
@@ -514,6 +558,32 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
     }
     reportedTopology |= topology;
     const bool ready = (topology & mountPrerequisites) == mountPrerequisites;
+#if defined(NX721J_NATIVE_AES_DELAYED)
+    if (launchProbe && ready && !aesRequested) {
+      if (!reportAes("NativeAES catalogue match requested")) {
+        break;
+      }
+      aesRequested = true;
+      if (!reportAes(addNativeAesPersonality() ? "NativeAES catalogue entry added" :
+          "NativeAES catalogue entry rejected")) {
+        break;
+      }
+    }
+    if (aesRequested) {
+      static constexpr const char *stages[] = {
+        "NativeAES start not observed", "NativeAES entered start", "NativeAES KAT started",
+        "NativeAES KAT failed", "NativeAES KAT passed, registering",
+        "NativeAES registerService returned", "NativeAES start prerequisites failed",
+      };
+      const unsigned observed = nativeAesStage();
+      if (observed != aesStage && observed < sizeof(stages) / sizeof(stages[0])) {
+        aesStage = observed;
+        if (!reportAes(stages[aesStage])) {
+          break;
+        }
+      }
+    }
+#endif
     if (userspace && ready && !reportedUserspaceReady) {
       if (!device->reportMountStatus(*transport, userspaceReady)) {
         break;

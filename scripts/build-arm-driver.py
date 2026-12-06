@@ -136,6 +136,8 @@ if component == 'NativeUfs':
                 # for provenance, but NX721J passive mode intentionally does
                 # not reference those static functions.
                 '-Wno-unused-function', '-Wno-unneeded-internal-declaration']
+if component == 'Nx721jUsbBlock' and os.environ.get('NX721J_NATIVE_AES_DELAYED') == 'true':
+    command.append('-DNX721J_NATIVE_AES_DELAYED=1')
 if component=='NativeOfflineGPU':
     command += ['-I',str(ROOT/'drivers/NativeVirtioConsole')]
 if component in ('NativeLegacyDisplay','NativeHidInput'):

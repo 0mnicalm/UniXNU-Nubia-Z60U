@@ -54,9 +54,10 @@ concurrency:
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
-  NX721J_PINNED_USB_BUILD: ${{ (github.ref == 'refs/heads/codex/nx721j-usb-block' || github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || inputs.native_aes || inputs.native_aes_link_only) && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
-  NX721J_NATIVE_AES: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || inputs.native_aes || inputs.native_aes_link_only }}
-  NX721J_NATIVE_AES_LINK_ONLY: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || inputs.native_aes_link_only }}
+  NX721J_PINNED_USB_BUILD: ${{ (github.ref == 'refs/heads/codex/nx721j-usb-block' || github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || inputs.native_aes || inputs.native_aes_link_only) && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
+  NX721J_NATIVE_AES: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || inputs.native_aes || inputs.native_aes_link_only }}
+  NX721J_NATIVE_AES_LINK_ONLY: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || inputs.native_aes_link_only }}
+  NX721J_NATIVE_AES_DELAYED: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' }}
 
 jobs:
   kernel:
@@ -350,6 +351,55 @@ jobs:
             bindings="$tree/scripts/data/native-aes-original-bindings.S"
             aes_audit="$GITHUB_WORKSPACE/scripts/check-nx721j-native-aes.py"
             python3 "$aes_audit" "$kernel" "$bindings" > "$driver/native-aes-input.json"
+            if [ "$NX721J_NATIVE_AES_DELAYED" = true ]; then
+              python3 - "$tree/drivers/NativeAES/NativeAES.cpp" <<'PY'
+          from pathlib import Path
+          import sys
+
+          source = Path(sys.argv[1])
+          text = source.read_text()
+          start = """bool NativeAES::start(IOService *provider)
+          {
+            if (!g_crypto_funcs || !g_crypto_funcs->ccaes_cbc_encrypt || !g_crypto_funcs->ccaes_cbc_decrypt ||
+                !IOService::start(provider)) return false;
+            native_aes_kat_status = knownAnswerTest(this) ? 1 : 2;
+            if (native_aes_kat_status != 1) return false;
+            setProperty("NativeAESSoftwareKeysOnly", true);
+            native_aes_registered = 1;
+            registerService();
+            return true;
+          }
+          """
+          traced = """bool NativeAES::start(IOService *provider)
+          {
+            const auto trace = [provider](unsigned stage) {
+              if (provider) provider->setProperty("NX721JNativeAESStage", stage, 32);
+            };
+            trace(1);
+            if (!g_crypto_funcs || !g_crypto_funcs->ccaes_cbc_encrypt || !g_crypto_funcs->ccaes_cbc_decrypt ||
+                !IOService::start(provider)) {
+              trace(6);
+              return false;
+            }
+            trace(2);
+            native_aes_kat_status = knownAnswerTest(this) ? 1 : 2;
+            if (native_aes_kat_status != 1) {
+              trace(3);
+              return false;
+            }
+            trace(4);
+            setProperty("NativeAESSoftwareKeysOnly", true);
+            native_aes_registered = 1;
+            registerService();
+            trace(5);
+            return true;
+          }
+          """
+          if text.count(start) != 1:
+              raise SystemExit("Pinned NativeAES start body differs")
+          source.write_text(text.replace(start, traced))
+          PY
+            fi
             python3 - "$GITHUB_WORKSPACE" <<'PY'
           from pathlib import Path
           import sys
@@ -409,6 +459,17 @@ jobs:
             mode=(--linked)
             if [ "$NX721J_NATIVE_AES_LINK_ONLY" = true ]; then mode+=(--expect-no-personality); fi
             python3 "$aes_audit" "$kernel" "$bindings" "${mode[@]}" > "$driver/native-aes-linked.json"
+            if [ "$NX721J_NATIVE_AES_DELAYED" = true ]; then
+              python3 - "$kernel" <<'PY'
+          from pathlib import Path
+          import sys
+
+          image = Path(sys.argv[1]).read_bytes()
+          for marker in (b"NX721JNativeAESStage", b"NativeAES catalogue match requested"):
+              if marker not in image:
+                  raise SystemExit(f"Delayed NativeAES checkpoint missing: {marker!r}")
+          PY
+            fi
           fi
           if [ "$GITHUB_REF" = refs/heads/codex/nx721j-usb-block ] || [ "$NX721J_NATIVE_AES" = true ]; then
             set -o pipefail
