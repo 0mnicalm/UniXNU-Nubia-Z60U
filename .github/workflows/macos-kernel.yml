@@ -469,7 +469,9 @@ jobs:
               b"NX721JNativeAESStage",
               b"NativeAES personality build requested",
               b"NativeAES catalogue entry added without matching",
-              b"NativeAES asynchronous matching call returned",
+              b"NativeAES matching worker requested",
+              b"NativeAES USB heartbeat, matching call entered",
+              b"NativeAES USB heartbeat, matching call returned",
           ):
               if marker not in image:
                   raise SystemExit(f"Delayed NativeAES checkpoint missing: {marker!r}")

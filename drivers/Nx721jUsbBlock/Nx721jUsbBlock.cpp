@@ -10,6 +10,7 @@
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSDictionary.h>
 #if defined(NX721J_NATIVE_AES_DELAYED)
+#include <kern/thread.h>
 #include <libkern/c++/OSNumber.h>
 #endif
 #include <libkern/c++/OSOrderedSet.h>
@@ -81,6 +82,23 @@ enum MountStage : UInt32 {
 };
 
 #if defined(NX721J_NATIVE_AES_DELAYED)
+enum NativeAesMatchPhase : unsigned {
+  kAesMatchQueued,
+  kAesMatchEntered,
+  kAesMatchReturned,
+};
+unsigned aesMatchPhase = kAesMatchQueued;
+
+void runNativeAesMatching(void *context, wait_result_t)
+{
+  auto *resources = static_cast<IOService *>(context);
+  __atomic_store_n(&aesMatchPhase, kAesMatchEntered, __ATOMIC_RELEASE);
+  resources->registerService(kIOServiceAsynchronous);
+  __atomic_store_n(&aesMatchPhase, kAesMatchReturned, __ATOMIC_RELEASE);
+  resources->release();
+  thread_terminate(current_thread());
+}
+
 OSArray *makeNativeAesPersonality()
 {
   auto *drivers = OSArray::withCapacity(1);
@@ -579,13 +597,39 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         if (added) {
           auto *resources = IOService::getResourceService();
           if (resources && resources->getProperty("IOBSD")) {
-            if (!reportAes("NativeAES asynchronous matching requested")) {
+            if (!reportAes("NativeAES matching worker requested")) {
               break;
             }
-            resources->registerService(kIOServiceAsynchronous);
-            aesMatchingStarted = true;
-            if (!reportAes("NativeAES asynchronous matching call returned")) {
-              break;
+            thread_t worker = THREAD_NULL;
+            resources->retain();
+            if (kernel_thread_start(runNativeAesMatching, resources, &worker) == KERN_SUCCESS) {
+              thread_deallocate(worker);
+              aesMatchingStarted = true;
+            } else {
+              resources->release();
+              if (!reportAes("NativeAES matching worker creation failed")) {
+                break;
+              }
+            }
+            if (aesMatchingStarted) {
+              static constexpr const char *heartbeats[] = {
+                "NativeAES USB heartbeat, matching worker queued",
+                "NativeAES USB heartbeat, matching call entered",
+                "NativeAES USB heartbeat, matching call returned",
+              };
+              // Sample outside IOKit before making further registry queries.
+              bool heartbeatOk = true;
+              for (unsigned beat = 0; beat < 5; ++beat) {
+                const unsigned phase = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
+                heartbeatOk = reportAes(heartbeats[phase]);
+                if (!heartbeatOk) {
+                  break;
+                }
+                IOSleep(1000);
+              }
+              if (!heartbeatOk) {
+                break;
+              }
             }
           } else if (!reportAes("NativeAES matching skipped, IOBSD resource unavailable")) {
             break;
