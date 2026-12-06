@@ -34,6 +34,7 @@ extern "C" void nx721j_resources_trace_arm();
 extern "C" void nx721j_resources_trace_disarm();
 extern "C" uint64_t nx721j_resources_trace_read();
 extern "C" const char *nx721j_resources_trace_candidate();
+extern "C" uint64_t nx721j_native_aes_registration_read();
 #endif
 
 namespace {
@@ -722,23 +723,48 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               };
               static_assert(sizeof(registrationStages) / sizeof(registrationStages[0]) == 64,
                             "IOResources checkpoint labels must cover the complete trace mask");
-              uint64_t reportedStages = 0;
-              for (unsigned sample = 0; sample < 380; ++sample) {
-                const uint64_t stages = nx721j_resources_trace_read();
-                for (unsigned stage = 1; stage < sizeof(registrationStages) / sizeof(registrationStages[0]); ++stage) {
+              static constexpr const char *nativeRegistrationStages[] = {
+                "NativeAES IOService registerService entered",
+                "NativeAES is outside the service registry",
+                "NativeAES service registry membership confirmed",
+                "NativeAES rejected by Platform Expert",
+                "NativeAES Platform Expert adjustment returned",
+                "NativeAES platform actions installed",
+                "NativeAES calling startMatching",
+                "NativeAES startMatching entered",
+                "NativeAES startMatching arbitration released",
+                "NativeAES startMatching waking existing match",
+                "NativeAES startMatching submitting asynchronous job",
+                "NativeAES asynchronous job submission returned",
+                "NativeAES startMatching running synchronous match",
+                "NativeAES synchronous match returned",
+                "NativeAES startMatching returned from dispatch",
+                "NativeAES matching job initialized",
+                "NativeAES matching config thread dequeued job",
+                "NativeAES matching config thread returned from doServiceMatch",
+              };
+              const auto reportStages = [&](uint64_t stages, uint64_t &reported, const auto &labels) {
+                for (unsigned stage = 0; stage < sizeof(labels) / sizeof(labels[0]); ++stage) {
                   const uint64_t bit = 1ULL << stage;
-                  if ((stages & bit) && !(reportedStages & bit)) {
-                    const char *message = registrationStages[stage];
+                  if ((stages & bit) && !(reported & bit)) {
+                    const char *message = labels[stage];
                     if (!reportAes(message ? message : nx721j_resources_trace_candidate())) {
-                      heartbeatOk = false;
-                      break;
+                      return false;
                     }
                   }
                 }
-                if (!heartbeatOk) {
+                reported = stages;
+                return true;
+              };
+              uint64_t reportedStages = 0;
+              uint64_t reportedNativeStages = 0;
+              for (unsigned sample = 0; sample < 480; ++sample) {
+                if (!reportStages(nx721j_resources_trace_read(), reportedStages, registrationStages) ||
+                    !reportStages(nx721j_native_aes_registration_read(), reportedNativeStages,
+                                  nativeRegistrationStages)) {
+                  heartbeatOk = false;
                   break;
                 }
-                reportedStages = stages;
                 if (sample % 10 == 0) {
                   const unsigned phase = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
                   if (!reportAes(heartbeats[phase])) {

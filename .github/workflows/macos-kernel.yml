@@ -389,12 +389,12 @@ jobs:
             return true;
           }
           """
-          traced = """extern "C" void nx721j_resources_trace_native_aes(IOService *provider, unsigned phase);
+          traced = """extern "C" void nx721j_resources_trace_native_aes(IOService *provider, IOService *service, unsigned phase);
 
           bool NativeAES::start(IOService *provider)
           {
-            const auto trace = [provider](unsigned stage) {
-              nx721j_resources_trace_native_aes(provider, stage);
+            const auto trace = [this, provider](unsigned stage) {
+              nx721j_resources_trace_native_aes(provider, this, stage);
             };
             trace(54);
             if (!g_crypto_funcs || !g_crypto_funcs->ccaes_cbc_encrypt || !g_crypto_funcs->ccaes_cbc_decrypt) {
@@ -496,6 +496,8 @@ jobs:
               b"NativeAES entered start",
               b"NativeAES known-answer test passed",
               b"NativeAES registerService returned",
+              b"NativeAES IOService registerService entered",
+              b"NativeAES startMatching arbitration released",
               b"NativeAES personality build requested",
               b"NativeAES catalogue entry added without matching",
               b"NativeAES matching worker requested",
