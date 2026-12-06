@@ -470,6 +470,9 @@ jobs:
               b"NativeAES personality build requested",
               b"NativeAES catalogue entry added without matching",
               b"NativeAES matching worker requested",
+              b"NativeAES matching worker creation returned",
+              b"NativeAES USB heartbeat, matching worker waiting for release",
+              b"NativeAES USB heartbeat complete, releasing matching worker",
               b"NativeAES USB heartbeat, matching call entered",
               b"NativeAES USB heartbeat, matching call returned",
           ):

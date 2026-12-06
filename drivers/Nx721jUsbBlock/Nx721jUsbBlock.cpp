@@ -84,17 +84,34 @@ enum MountStage : UInt32 {
 #if defined(NX721J_NATIVE_AES_DELAYED)
 enum NativeAesMatchPhase : unsigned {
   kAesMatchQueued,
+  kAesMatchWaiting,
   kAesMatchEntered,
   kAesMatchReturned,
+  kAesMatchExpired,
+};
+enum NativeAesMatchGate : unsigned {
+  kAesGateHold,
+  kAesGateRelease,
+  kAesGateCancel,
 };
 unsigned aesMatchPhase = kAesMatchQueued;
+unsigned aesMatchGate = kAesGateHold;
 
 void runNativeAesMatching(void *context, wait_result_t)
 {
   auto *resources = static_cast<IOService *>(context);
-  __atomic_store_n(&aesMatchPhase, kAesMatchEntered, __ATOMIC_RELEASE);
-  resources->registerService(kIOServiceAsynchronous);
-  __atomic_store_n(&aesMatchPhase, kAesMatchReturned, __ATOMIC_RELEASE);
+  __atomic_store_n(&aesMatchPhase, kAesMatchWaiting, __ATOMIC_RELEASE);
+  for (unsigned attempt = 0; attempt < 500 &&
+      __atomic_load_n(&aesMatchGate, __ATOMIC_ACQUIRE) == kAesGateHold; ++attempt) {
+    IOSleep(20);
+  }
+  if (__atomic_load_n(&aesMatchGate, __ATOMIC_ACQUIRE) == kAesGateRelease) {
+    __atomic_store_n(&aesMatchPhase, kAesMatchEntered, __ATOMIC_RELEASE);
+    resources->registerService(kIOServiceAsynchronous);
+    __atomic_store_n(&aesMatchPhase, kAesMatchReturned, __ATOMIC_RELEASE);
+  } else {
+    __atomic_store_n(&aesMatchPhase, kAesMatchExpired, __ATOMIC_RELEASE);
+  }
   resources->release();
   thread_terminate(current_thread());
 }
@@ -603,8 +620,13 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
             thread_t worker = THREAD_NULL;
             resources->retain();
             if (kernel_thread_start(runNativeAesMatching, resources, &worker) == KERN_SUCCESS) {
+              const bool reportedCreation = reportAes("NativeAES matching worker creation returned");
               thread_deallocate(worker);
               aesMatchingStarted = true;
+              if (!reportedCreation) {
+                __atomic_store_n(&aesMatchGate, kAesGateCancel, __ATOMIC_RELEASE);
+                break;
+              }
             } else {
               resources->release();
               if (!reportAes("NativeAES matching worker creation failed")) {
@@ -614,12 +636,21 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
             if (aesMatchingStarted) {
               static constexpr const char *heartbeats[] = {
                 "NativeAES USB heartbeat, matching worker queued",
+                "NativeAES USB heartbeat, matching worker waiting for release",
                 "NativeAES USB heartbeat, matching call entered",
                 "NativeAES USB heartbeat, matching call returned",
+                "NativeAES USB heartbeat, matching worker exited without trigger",
               };
               // Sample outside IOKit before making further registry queries.
               bool heartbeatOk = true;
               for (unsigned beat = 0; beat < 5; ++beat) {
+                if (beat == 2) {
+                  if (!reportAes("NativeAES USB heartbeat complete, releasing matching worker")) {
+                    heartbeatOk = false;
+                    break;
+                  }
+                  __atomic_store_n(&aesMatchGate, kAesGateRelease, __ATOMIC_RELEASE);
+                }
                 const unsigned phase = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
                 heartbeatOk = reportAes(heartbeats[phase]);
                 if (!heartbeatOk) {
@@ -628,6 +659,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 IOSleep(1000);
               }
               if (!heartbeatOk) {
+                __atomic_store_n(&aesMatchGate, kAesGateCancel, __ATOMIC_RELEASE);
                 break;
               }
             }
