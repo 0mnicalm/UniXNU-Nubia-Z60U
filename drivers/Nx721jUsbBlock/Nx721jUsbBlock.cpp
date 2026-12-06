@@ -708,6 +708,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "IOResources invoking candidate driver start method",
                 "IOResources candidate driver start method returned true",
                 "IOResources candidate driver start method returned false",
+                "IOResources unused checkpoint",
                 "NativeAES entered start",
                 "NativeAES CBC functions unavailable",
                 "NativeAES calling base IOService start",
@@ -719,8 +720,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "NativeAES calling registerService",
                 "NativeAES registerService returned",
               };
-              static_assert(sizeof(registrationStages) / sizeof(registrationStages[0]) <= 64,
-                            "IOResources checkpoints must fit in the trace mask");
+              static_assert(sizeof(registrationStages) / sizeof(registrationStages[0]) == 64,
+                            "IOResources checkpoint labels must cover the complete trace mask");
               uint64_t reportedStages = 0;
               for (unsigned sample = 0; sample < 380; ++sample) {
                 const uint64_t stages = nx721j_resources_trace_read();
