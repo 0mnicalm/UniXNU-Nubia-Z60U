@@ -673,17 +673,33 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "IOResources startMatching before arbitration",
                 "IOResources startMatching after arbitration",
                 "IOResources scheduling asynchronous matching job",
+                "IOResources matching job allocation returned",
+                "IOResources matching job initialized",
+                "IOResources matching job queue lock acquired",
+                "IOResources matching job insertion returned",
+                "IOResources matching job queue lock released",
+                "IOResources creating matching config thread",
+                "IOResources matching config thread creation returned",
+                "IOResources signaling matching job semaphore",
+                "IOResources matching job semaphore signal returned",
+                "IOResources matching config thread dequeued job",
+                "IOResources doServiceMatch returned",
+                "IOResources matching job allocation or initialization failed",
               };
-              unsigned lastStage = 0;
-              for (unsigned sample = 0; sample < 80; ++sample) {
-                const unsigned stage = nx721j_resources_trace_read();
-                if (stage != lastStage && stage < sizeof(registrationStages) / sizeof(registrationStages[0])) {
-                  lastStage = stage;
-                  if (!reportAes(registrationStages[stage])) {
+              unsigned reportedStages = 0;
+              for (unsigned sample = 0; sample < 140; ++sample) {
+                const unsigned stages = nx721j_resources_trace_read();
+                for (unsigned stage = 1; stage < sizeof(registrationStages) / sizeof(registrationStages[0]); ++stage) {
+                  const unsigned bit = 1U << stage;
+                  if ((stages & bit) && !(reportedStages & bit) && !reportAes(registrationStages[stage])) {
                     heartbeatOk = false;
                     break;
                   }
                 }
+                if (!heartbeatOk) {
+                  break;
+                }
+                reportedStages = stages;
                 if (sample % 10 == 0) {
                   const unsigned phase = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
                   if (!reportAes(heartbeats[phase])) {
