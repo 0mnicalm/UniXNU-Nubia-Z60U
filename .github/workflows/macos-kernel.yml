@@ -502,6 +502,8 @@ jobs:
               b"IOResources first IOCatalogue findDrivers returned",
               b"IOResources probeCandidates entered",
               b"IOResources candidate notifier returned",
+              b"IOResources startCandidate entered",
+              b"IOResources invoking candidate driver start method",
           ):
               if marker not in image:
                   raise SystemExit(f"Delayed NativeAES checkpoint missing: {marker!r}")

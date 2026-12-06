@@ -33,6 +33,7 @@ extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int *mount
 extern "C" void nx721j_resources_trace_arm();
 extern "C" void nx721j_resources_trace_disarm();
 extern "C" uint64_t nx721j_resources_trace_read();
+extern "C" const char *nx721j_resources_trace_candidate();
 #endif
 
 namespace {
@@ -708,17 +709,29 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "IOResources candidate driver probe returned",
                 "IOResources calling candidate driver start",
                 "IOResources candidate driver start returned",
+                "IOResources startCandidate entered",
+                nullptr, // The first candidate's class-name checkpoint.
+                "IOResources candidate user-server lookup returned",
+                "IOResources attaching candidate driver",
+                "IOResources candidate driver attach succeeded",
+                "IOResources candidate driver attach failed",
+                "IOResources invoking candidate driver start method",
+                "IOResources candidate driver start method returned true",
+                "IOResources candidate driver start method returned false",
               };
               static_assert(sizeof(registrationStages) / sizeof(registrationStages[0]) <= 64,
                             "IOResources checkpoints must fit in the trace mask");
               uint64_t reportedStages = 0;
-              for (unsigned sample = 0; sample < 260; ++sample) {
+              for (unsigned sample = 0; sample < 320; ++sample) {
                 const uint64_t stages = nx721j_resources_trace_read();
                 for (unsigned stage = 1; stage < sizeof(registrationStages) / sizeof(registrationStages[0]); ++stage) {
                   const uint64_t bit = 1ULL << stage;
-                  if ((stages & bit) && !(reportedStages & bit) && !reportAes(registrationStages[stage])) {
-                    heartbeatOk = false;
-                    break;
+                  if ((stages & bit) && !(reportedStages & bit)) {
+                    const char *message = registrationStages[stage];
+                    if (!reportAes(message ? message : nx721j_resources_trace_candidate())) {
+                      heartbeatOk = false;
+                      break;
+                    }
                   }
                 }
                 if (!heartbeatOk) {
