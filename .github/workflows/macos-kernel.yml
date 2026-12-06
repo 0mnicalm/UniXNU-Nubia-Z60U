@@ -181,6 +181,22 @@ jobs:
           cp "$GITHUB_WORKSPACE/scripts/nx721j-apfs-mount-test.patch" patches/xnu/
           if [ "$NX721J_NATIVE_AES_DELAYED" = true ]; then
             cp "$GITHUB_WORKSPACE/scripts/nx721j-ioresources-match-trace.patch" patches/xnu/
+            python3 - <<'PY'
+          from pathlib import Path
+
+          script = Path("scripts/build-xnu-4k-baseline.sh")
+          source = script.read_text()
+          anchor = 'for PATCH in "$ROOT"/patches/xnu/*.patch "$ROOT"/kits/NativePrelink/patches/*.patch; do'
+          if source.count(anchor) != 1:
+              raise SystemExit("Cannot locate the XNU patch loop")
+          reverse_trace = """# Unapply IOResources diagnostics before checking the APFS patch they extend.
+          NX721J_TRACE_PATCH="$ROOT/patches/xnu/nx721j-ioresources-match-trace.patch"
+          if git -C .cache/xnu-work apply --reverse --check "$NX721J_TRACE_PATCH" >/dev/null 2>&1; then
+            git -C .cache/xnu-work apply --reverse "$NX721J_TRACE_PATCH"
+          fi
+          """
+          script.write_text(source.replace(anchor, reverse_trace + anchor, 1))
+          PY
           fi
 
       - name: Build kernel
