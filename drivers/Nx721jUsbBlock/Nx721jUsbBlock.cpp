@@ -32,7 +32,7 @@ extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int *mount
 #if defined(NX721J_NATIVE_AES_DELAYED)
 extern "C" void nx721j_resources_trace_arm();
 extern "C" void nx721j_resources_trace_disarm();
-extern "C" unsigned nx721j_resources_trace_read();
+extern "C" uint64_t nx721j_resources_trace_read();
 #endif
 
 namespace {
@@ -695,12 +695,27 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "IOResources first candidate probe returned",
                 "IOResources matching loop finished",
                 "IOResources final matching notifications returned",
+                "IOResources probeCandidates entered",
+                "IOResources candidate queue traversal starting",
+                "IOResources invoking candidate notifier",
+                "IOResources candidate notifier returned",
+                "IOResources handling candidate driver personality",
+                "IOResources checking candidate module",
+                "IOResources candidate module check returned",
+                "IOResources allocating candidate driver class",
+                "IOResources candidate driver class allocation returned",
+                "IOResources calling candidate driver probe",
+                "IOResources candidate driver probe returned",
+                "IOResources calling candidate driver start",
+                "IOResources candidate driver start returned",
               };
-              unsigned reportedStages = 0;
-              for (unsigned sample = 0; sample < 180; ++sample) {
-                const unsigned stages = nx721j_resources_trace_read();
+              static_assert(sizeof(registrationStages) / sizeof(registrationStages[0]) <= 64,
+                            "IOResources checkpoints must fit in the trace mask");
+              uint64_t reportedStages = 0;
+              for (unsigned sample = 0; sample < 260; ++sample) {
+                const uint64_t stages = nx721j_resources_trace_read();
                 for (unsigned stage = 1; stage < sizeof(registrationStages) / sizeof(registrationStages[0]); ++stage) {
-                  const unsigned bit = 1U << stage;
+                  const uint64_t bit = 1ULL << stage;
                   if ((stages & bit) && !(reportedStages & bit) && !reportAes(registrationStages[stage])) {
                     heartbeatOk = false;
                     break;

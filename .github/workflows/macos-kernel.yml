@@ -484,6 +484,8 @@ jobs:
               b"IOResources matching config thread dequeued job",
               b"IOResources doServiceMatch entered",
               b"IOResources first IOCatalogue findDrivers returned",
+              b"IOResources probeCandidates entered",
+              b"IOResources candidate notifier returned",
           ):
               if marker not in image:
                   raise SystemExit(f"Delayed NativeAES checkpoint missing: {marker!r}")
