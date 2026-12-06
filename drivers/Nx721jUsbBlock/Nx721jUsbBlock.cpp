@@ -685,9 +685,19 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "IOResources matching config thread dequeued job",
                 "IOResources doServiceMatch returned",
                 "IOResources matching job allocation or initialization failed",
+                "IOResources config thread about to call doServiceMatch",
+                "IOResources doServiceMatch entered",
+                "IOResources before first IOCatalogue findDrivers",
+                "IOResources first IOCatalogue findDrivers returned",
+                "IOResources first matching arbitration released",
+                "IOResources first matching notifications returned",
+                "IOResources probing first matching candidates",
+                "IOResources first candidate probe returned",
+                "IOResources matching loop finished",
+                "IOResources final matching notifications returned",
               };
               unsigned reportedStages = 0;
-              for (unsigned sample = 0; sample < 140; ++sample) {
+              for (unsigned sample = 0; sample < 180; ++sample) {
                 const unsigned stages = nx721j_resources_trace_read();
                 for (unsigned stage = 1; stage < sizeof(registrationStages) / sizeof(registrationStages[0]); ++stage) {
                   const unsigned bit = 1U << stage;

@@ -1,13 +1,14 @@
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
-index 4903e7d..3876f9c 100644
+index 4903e7d..6015ac3 100644
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
-@@ -1027,9 +1027,58 @@ IOService::detach( IOService * provider )
+@@ -1027,9 +1027,65 @@ IOService::detach( IOService * provider )
   * Register instance - publish it for matching
   */
  
 +// NX721J diagnostic. Only the explicitly armed IOResources worker is sampled.
 +static thread_t nx721j_resources_trace_owner;
++static thread_t nx721j_resources_trace_config_thread;
 +static const void *nx721j_resources_trace_job;
 +static unsigned nx721j_resources_trace_phase;
 +
@@ -45,12 +46,18 @@ index 4903e7d..3876f9c 100644
 +}
 +
 +static void
++nx721j_resources_pause(unsigned phase)
++{
++	nx721j_resources_record(phase);
++	// Let the USB worker report this phase before entering the next call.
++	IOSleep(500);
++}
++
++static void
 +nx721j_resources_checkpoint(IOService *service, unsigned phase)
 +{
 +	if (nx721j_resources_trace_active(service)) {
-+		nx721j_resources_record(phase);
-+		// Let the USB worker report this phase before entering the next call.
-+		IOSleep(500);
++		nx721j_resources_pause(phase);
 +	}
 +}
 +
@@ -61,7 +68,7 @@ index 4903e7d..3876f9c 100644
  	OSDataAllocation<char> pathBuf;
  	const char *        path;
  	const char *        skip;
-@@ -1048,12 +1097,15 @@ IOService::registerService( IOOptionBits options )
+@@ -1048,12 +1104,15 @@ IOService::registerService( IOOptionBits options )
  		return;
  	}
  
@@ -77,7 +84,7 @@ index 4903e7d..3876f9c 100644
  	IOInstallServiceSleepPlatformActions(this);
  
  	if ((this != gIOResources)
-@@ -1080,6 +1132,7 @@ IOService::registerService( IOOptionBits options )
+@@ -1080,6 +1139,7 @@ IOService::registerService( IOOptionBits options )
  		IOLog( "%s\n", path );
  	}
  
@@ -85,7 +92,7 @@ index 4903e7d..3876f9c 100644
  	startMatching( options );
  }
  
-@@ -1102,6 +1155,7 @@ IOService::startMatching( IOOptionBits options )
+@@ -1102,6 +1162,7 @@ IOService::startMatching( IOOptionBits options )
  		releaseAssertion = true;
  	}
  
@@ -93,7 +100,7 @@ index 4903e7d..3876f9c 100644
  	lockForArbitration();
  
  	sync = (options & kIOServiceSynchronous)
-@@ -1137,6 +1191,7 @@ IOService::startMatching( IOOptionBits options )
+@@ -1137,6 +1198,7 @@ IOService::startMatching( IOOptionBits options )
  	}
  
  	unlockForArbitration();
@@ -101,7 +108,7 @@ index 4903e7d..3876f9c 100644
  
  	if (needConfig) {
  		if (needWake) {
-@@ -1146,6 +1201,7 @@ IOService::startMatching( IOOptionBits options )
+@@ -1146,6 +1208,7 @@ IOService::startMatching( IOOptionBits options )
  		} else if (!sync || (kIOServiceAsynchronous & options)) {
  			// assertion will be released when matching job is complete
  			releaseAssertion = false;
@@ -109,7 +116,7 @@ index 4903e7d..3876f9c 100644
  			_IOServiceJob::startJob( this, kMatchNubJob, options );
  		} else {
  			do {
-@@ -1284,8 +1340,12 @@ _IOServiceJob::startJob( IOService * nub, int type,
+@@ -1284,8 +1347,12 @@ _IOServiceJob::startJob( IOService * nub, int type,
      IOOptionBits options )
  {
  	_IOServiceJob *     job;
@@ -122,7 +129,7 @@ index 4903e7d..3876f9c 100644
  	if (job && !job->init()) {
  		job->release();
  		job = NULL;
-@@ -1296,7 +1356,13 @@ _IOServiceJob::startJob( IOService * nub, int type,
+@@ -1296,7 +1363,13 @@ _IOServiceJob::startJob( IOService * nub, int type,
  		job->nub        = nub;
  		job->options    = options;
  		nub->retain();          // thread will release()
@@ -136,7 +143,88 @@ index 4903e7d..3876f9c 100644
  	}
  
  	return job;
-@@ -5847,6 +5913,13 @@ _IOConfigThread::main(void * arg, wait_result_t result)
+@@ -5318,12 +5391,24 @@ IOService::doServiceMatch( IOOptionBits options )
+ 	bool                reRegistered = true;
+ 	bool                didRegister;
+ 	OSArray *           notifiers[2] = {NULL};
++	const bool trace = this == gIOResources && current_thread() ==
++	    __atomic_load_n(&nx721j_resources_trace_config_thread, __ATOMIC_ACQUIRE);
++	bool traceFirstPass = trace;
++	if (trace) {
++		nx721j_resources_pause(22);
++	}
+ 
+ //    job->nub->deliverNotification( gIOPublishNotification,
+ //                              kIOServiceRegisteredState, 0xffffffff );
+ 
+ 	while (keepGuessing) {
++		if (traceFirstPass) {
++			nx721j_resources_pause(23);
++		}
+ 		matches = gIOCatalogue->findDrivers( this, &catalogGeneration );
++		if (traceFirstPass) {
++			nx721j_resources_pause(24);
++		}
+ 		// the matches list should always be created by findDrivers()
+ 		if (matches) {
+ 			lockForArbitration();
+@@ -5365,7 +5450,13 @@ IOService::doServiceMatch( IOOptionBits options )
+ 
+ 			UNLOCKNOTIFY();
+ 			unlockForArbitration();
++			if (traceFirstPass) {
++				nx721j_resources_pause(25);
++			}
+ 			invokeNotifiers(&notifiers[0]);
++			if (traceFirstPass) {
++				nx721j_resources_pause(26);
++			}
+ 			if (keepGuessing && matches->getCount() && (kIOReturnSuccess == getResources())) {
+ 				if ((this == gIOResources) || (this == gIOUserResources)) {
+ 					if (resourceKeys) {
+@@ -5373,7 +5464,13 @@ IOService::doServiceMatch( IOOptionBits options )
+ 					}
+ 					resourceKeys = copyPropertyKeys();
+ 				}
++				if (traceFirstPass) {
++					nx721j_resources_pause(27);
++				}
+ 				probeCandidates( matches );
++				if (traceFirstPass) {
++					nx721j_resources_pause(28);
++				}
+ 			} else {
+ 				matches->release();
+ 			}
+@@ -5389,6 +5486,7 @@ IOService::doServiceMatch( IOOptionBits options )
+ 		if (keepGuessing) {
+ 			unlockForArbitration();
+ 		}
++		traceFirstPass = false;
+ 	}
+ 
+ 	if ((0 == (__state[0] & kIOServiceInactiveState))
+@@ -5407,6 +5505,9 @@ IOService::doServiceMatch( IOOptionBits options )
+ 
+ 	__state[1] &= ~kIOServiceConfigRunning;
+ 	unlockForArbitration();
++	if (trace) {
++		nx721j_resources_pause(29);
++	}
+ 
+ 	if (resourceKeys) {
+ 		resourceKeys->release();
+@@ -5414,6 +5515,9 @@ IOService::doServiceMatch( IOOptionBits options )
+ 
+ 	invokeNotifiers(&notifiers[0]);
+ 	invokeNotifiers(&notifiers[1]);
++	if (trace) {
++		nx721j_resources_pause(30);
++	}
+ 
+ 	lockForArbitration();
+ 	__state[1] &= ~kIOServiceConfigState;
+@@ -5847,6 +5951,13 @@ _IOConfigThread::main(void * arg, wait_result_t result)
  
  		if (job) {
  			nub = job->nub;
@@ -150,17 +238,23 @@ index 4903e7d..3876f9c 100644
  
  			if (gIOKitDebug & kIOLogConfig) {
  				LOG("config(%p): starting on %s, %d\n",
-@@ -5856,6 +5929,9 @@ _IOConfigThread::main(void * arg, wait_result_t result)
+@@ -5855,7 +5966,15 @@ _IOConfigThread::main(void * arg, wait_result_t result)
+ 
  			switch (job->type) {
  			case kMatchNubJob:
++				if (trace) {
++					__atomic_store_n(&nx721j_resources_trace_config_thread, current_thread(), __ATOMIC_RELEASE);
++					nx721j_resources_pause(21);
++				}
  				nub->doServiceMatch( job->options );
 +				if (trace) {
++					__atomic_store_n(&nx721j_resources_trace_config_thread, THREAD_NULL, __ATOMIC_RELEASE);
 +					nx721j_resources_record(19);
 +				}
  				break;
  
  			default:
-@@ -5944,12 +6020,19 @@ _IOServiceJob::pingConfig( _IOServiceJob * job )
+@@ -5944,12 +6063,19 @@ _IOServiceJob::pingConfig( _IOServiceJob * job )
  
  	assert( job );
  	nub = job->nub;
@@ -180,7 +274,7 @@ index 4903e7d..3876f9c 100644
  	} else {
  		gJobs->setLastObject( job );
  	}
-@@ -5970,17 +6053,32 @@ _IOServiceJob::pingConfig( _IOServiceJob * job )
+@@ -5970,17 +6096,32 @@ _IOServiceJob::pingConfig( _IOServiceJob * job )
  	}
  
  	IOUnlock( gJobsLock );
