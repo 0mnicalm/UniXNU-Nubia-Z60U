@@ -1,0 +1,95 @@
+--- a/iokit/Kernel/IOService.cpp
++++ b/iokit/Kernel/IOService.cpp
+@@ -1027,9 +1027,44 @@
+  * Register instance - publish it for matching
+  */
+ 
++// NX721J diagnostic. Only the explicitly armed IOResources worker is sampled.
++static thread_t nx721j_resources_trace_owner;
++static unsigned nx721j_resources_trace_phase;
++
++extern "C" void
++nx721j_resources_trace_arm(void)
++{
++	__atomic_store_n(&nx721j_resources_trace_phase, 0, __ATOMIC_RELAXED);
++	__atomic_store_n(&nx721j_resources_trace_owner, current_thread(), __ATOMIC_RELEASE);
++}
++
++extern "C" void
++nx721j_resources_trace_disarm(void)
++{
++	__atomic_store_n(&nx721j_resources_trace_owner, THREAD_NULL, __ATOMIC_RELEASE);
++}
++
++extern "C" unsigned
++nx721j_resources_trace_read(void)
++{
++	return __atomic_load_n(&nx721j_resources_trace_phase, __ATOMIC_ACQUIRE);
++}
++
++static void
++nx721j_resources_checkpoint(IOService *service, unsigned phase)
++{
++	if (service == gIOResources && current_thread() ==
++	    __atomic_load_n(&nx721j_resources_trace_owner, __ATOMIC_ACQUIRE)) {
++		__atomic_store_n(&nx721j_resources_trace_phase, phase, __ATOMIC_RELEASE);
++		// Let the USB worker report this phase before entering the next call.
++		IOSleep(500);
++	}
++}
++
+ void
+ IOService::registerService( IOOptionBits options )
+ {
++	nx721j_resources_checkpoint(this, 1);
+ 	OSDataAllocation<char> pathBuf;
+ 	const char *        path;
+ 	const char *        skip;
+@@ -1048,12 +1083,15 @@
+ 		return;
+ 	}
+ 
++	nx721j_resources_checkpoint(this, 2);
+ 	// Allow the Platform Expert to adjust this node.
+ 	if (gIOPlatform && (!gIOPlatform->platformAdjustService(this))) {
+ 		return;
+ 	}
+ 
++	nx721j_resources_checkpoint(this, 3);
+ 	IOInstallServicePlatformActions(this);
++	nx721j_resources_checkpoint(this, 4);
+ 	IOInstallServiceSleepPlatformActions(this);
+ 
+ 	if ((this != gIOResources)
+@@ -1080,6 +1118,7 @@
+ 		IOLog( "%s\n", path );
+ 	}
+ 
++	nx721j_resources_checkpoint(this, 5);
+ 	startMatching( options );
+ }
+ 
+@@ -1102,6 +1141,7 @@
+ 		releaseAssertion = true;
+ 	}
+ 
++	nx721j_resources_checkpoint(this, 6);
+ 	lockForArbitration();
+ 
+ 	sync = (options & kIOServiceSynchronous)
+@@ -1137,6 +1177,7 @@
+ 	}
+ 
+ 	unlockForArbitration();
++	nx721j_resources_checkpoint(this, 7);
+ 
+ 	if (needConfig) {
+ 		if (needWake) {
+@@ -1146,6 +1187,7 @@
+ 		} else if (!sync || (kIOServiceAsynchronous & options)) {
+ 			// assertion will be released when matching job is complete
+ 			releaseAssertion = false;
++			nx721j_resources_checkpoint(this, 8);
+ 			_IOServiceJob::startJob( this, kMatchNubJob, options );
+ 		} else {
+ 			do {

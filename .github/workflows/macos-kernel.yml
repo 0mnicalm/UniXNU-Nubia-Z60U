@@ -179,6 +179,9 @@ jobs:
           ./unixnu fetch IOStorageFamily -D "$GITHUB_WORKSPACE"
           cp "$GITHUB_WORKSPACE/scripts/nx721j-apfs-match-trace.patch" patches/xnu/
           cp "$GITHUB_WORKSPACE/scripts/nx721j-apfs-mount-test.patch" patches/xnu/
+          if [ "$NX721J_NATIVE_AES_DELAYED" = true ]; then
+            cp "$GITHUB_WORKSPACE/scripts/nx721j-ioresources-match-trace.patch" patches/xnu/
+          fi
 
       - name: Build kernel
         working-directory: unixnu
@@ -475,6 +478,8 @@ jobs:
               b"NativeAES USB heartbeat complete, releasing matching worker",
               b"NativeAES USB heartbeat, matching call entered",
               b"NativeAES USB heartbeat, matching call returned",
+              b"IOResources registerService entered",
+              b"IOResources scheduling asynchronous matching job",
           ):
               if marker not in image:
                   raise SystemExit(f"Delayed NativeAES checkpoint missing: {marker!r}")

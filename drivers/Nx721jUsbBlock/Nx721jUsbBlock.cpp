@@ -29,6 +29,11 @@ extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
+#if defined(NX721J_NATIVE_AES_DELAYED)
+extern "C" void nx721j_resources_trace_arm();
+extern "C" void nx721j_resources_trace_disarm();
+extern "C" unsigned nx721j_resources_trace_read();
+#endif
 
 namespace {
 constexpr UInt64 blockBytes = 4096;
@@ -107,7 +112,9 @@ void runNativeAesMatching(void *context, wait_result_t)
   }
   if (__atomic_load_n(&aesMatchGate, __ATOMIC_ACQUIRE) == kAesGateRelease) {
     __atomic_store_n(&aesMatchPhase, kAesMatchEntered, __ATOMIC_RELEASE);
+    nx721j_resources_trace_arm();
     resources->registerService(kIOServiceAsynchronous);
+    nx721j_resources_trace_disarm();
     __atomic_store_n(&aesMatchPhase, kAesMatchReturned, __ATOMIC_RELEASE);
   } else {
     __atomic_store_n(&aesMatchPhase, kAesMatchExpired, __ATOMIC_RELEASE);
@@ -643,14 +650,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               };
               // Sample outside IOKit before making further registry queries.
               bool heartbeatOk = true;
-              for (unsigned beat = 0; beat < 5; ++beat) {
-                if (beat == 2) {
-                  if (!reportAes("NativeAES USB heartbeat complete, releasing matching worker")) {
-                    heartbeatOk = false;
-                    break;
-                  }
-                  __atomic_store_n(&aesMatchGate, kAesGateRelease, __ATOMIC_RELEASE);
-                }
+              for (unsigned beat = 0; beat < 2; ++beat) {
                 const unsigned phase = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
                 heartbeatOk = reportAes(heartbeats[phase]);
                 if (!heartbeatOk) {
@@ -658,8 +658,42 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 }
                 IOSleep(1000);
               }
-              if (!heartbeatOk) {
+              if (!heartbeatOk || !reportAes("NativeAES USB heartbeat complete, releasing matching worker")) {
                 __atomic_store_n(&aesMatchGate, kAesGateCancel, __ATOMIC_RELEASE);
+                break;
+              }
+              __atomic_store_n(&aesMatchGate, kAesGateRelease, __ATOMIC_RELEASE);
+              static constexpr const char *registrationStages[] = {
+                "IOResources registerService not observed",
+                "IOResources registerService entered",
+                "IOResources registry membership confirmed",
+                "IOResources platform adjustment returned",
+                "IOResources platform actions installed",
+                "IOResources sleep actions installed, entering matching",
+                "IOResources startMatching before arbitration",
+                "IOResources startMatching after arbitration",
+                "IOResources scheduling asynchronous matching job",
+              };
+              unsigned lastStage = 0;
+              for (unsigned sample = 0; sample < 80; ++sample) {
+                const unsigned stage = nx721j_resources_trace_read();
+                if (stage != lastStage && stage < sizeof(registrationStages) / sizeof(registrationStages[0])) {
+                  lastStage = stage;
+                  if (!reportAes(registrationStages[stage])) {
+                    heartbeatOk = false;
+                    break;
+                  }
+                }
+                if (sample % 10 == 0) {
+                  const unsigned phase = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
+                  if (!reportAes(heartbeats[phase])) {
+                    heartbeatOk = false;
+                    break;
+                  }
+                }
+                IOSleep(100);
+              }
+              if (!heartbeatOk) {
                 break;
               }
             }
