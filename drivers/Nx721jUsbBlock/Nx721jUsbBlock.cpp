@@ -81,7 +81,7 @@ enum MountStage : UInt32 {
 };
 
 #if defined(NX721J_NATIVE_AES_DELAYED)
-bool addNativeAesPersonality()
+OSArray *makeNativeAesPersonality()
 {
   auto *drivers = OSArray::withCapacity(1);
   auto *entry = OSDictionary::withCapacity(4);
@@ -89,18 +89,18 @@ bool addNativeAesPersonality()
   auto *providerClass = OSString::withCString("IOResources");
   auto *resource = OSString::withCString("IOBSD");
   auto *score = OSNumber::withNumber(1000ULL, 32);
-  const bool added = gIOCatalogue && drivers && entry && serviceClass && providerClass &&
+  const bool prepared = drivers && entry && serviceClass && providerClass &&
       resource && score && entry->setObject("IOClass", serviceClass) &&
       entry->setObject("IOProviderClass", providerClass) &&
       entry->setObject("IOResourceMatch", resource) && entry->setObject("IOProbeScore", score) &&
-      drivers->setObject(entry) && gIOCatalogue->addDrivers(drivers, true);
+      drivers->setObject(entry);
   if (score) score->release();
   if (resource) resource->release();
   if (providerClass) providerClass->release();
   if (serviceClass) serviceClass->release();
   if (entry) entry->release();
-  if (drivers) drivers->release();
-  return added;
+  if (!prepared && drivers) drivers->release();
+  return prepared ? drivers : nullptr;
 }
 
 unsigned nativeAesStage()
@@ -545,6 +545,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   int unmountError = 0;
 #if defined(NX721J_NATIVE_AES_DELAYED)
   bool aesRequested = false;
+  bool aesMatchingStarted = false;
   unsigned aesStage = 0;
   const auto reportAes = [&](const char *message) {
     return device->reportMountLog(*transport, kMountUserspaceImage4, message, __builtin_strlen(message));
@@ -560,16 +561,41 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
     const bool ready = (topology & mountPrerequisites) == mountPrerequisites;
 #if defined(NX721J_NATIVE_AES_DELAYED)
     if (launchProbe && ready && !aesRequested) {
-      if (!reportAes("NativeAES catalogue match requested")) {
+      if (!reportAes("NativeAES personality build requested")) {
         break;
       }
       aesRequested = true;
-      if (!reportAes(addNativeAesPersonality() ? "NativeAES catalogue entry added" :
-          "NativeAES catalogue entry rejected")) {
+      if (auto *drivers = makeNativeAesPersonality()) {
+        if (!reportAes("NativeAES personality built, adding without matching")) {
+          drivers->release();
+          break;
+        }
+        const bool added = gIOCatalogue && gIOCatalogue->addDrivers(drivers, false);
+        drivers->release();
+        if (!reportAes(added ? "NativeAES catalogue entry added without matching" :
+            "NativeAES catalogue entry rejected")) {
+          break;
+        }
+        if (added) {
+          auto *resources = IOService::getResourceService();
+          if (resources && resources->getProperty("IOBSD")) {
+            if (!reportAes("NativeAES asynchronous matching requested")) {
+              break;
+            }
+            resources->registerService(kIOServiceAsynchronous);
+            aesMatchingStarted = true;
+            if (!reportAes("NativeAES asynchronous matching call returned")) {
+              break;
+            }
+          } else if (!reportAes("NativeAES matching skipped, IOBSD resource unavailable")) {
+            break;
+          }
+        }
+      } else if (!reportAes("NativeAES personality build failed")) {
         break;
       }
     }
-    if (aesRequested) {
+    if (aesMatchingStarted) {
       static constexpr const char *stages[] = {
         "NativeAES start not observed", "NativeAES entered start", "NativeAES KAT started",
         "NativeAES KAT failed", "NativeAES KAT passed, registering",
