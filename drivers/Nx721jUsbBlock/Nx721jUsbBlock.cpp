@@ -146,15 +146,6 @@ OSArray *makeNativeAesPersonality()
   return prepared ? drivers : nullptr;
 }
 
-unsigned nativeAesStage()
-{
-  auto *resources = IOService::getResourceService();
-  auto *property = resources ? resources->copyProperty("NX721JNativeAESStage") : nullptr;
-  auto *stage = OSDynamicCast(OSNumber, property);
-  const unsigned value = stage ? stage->unsigned32BitValue() : 0;
-  if (property) property->release();
-  return value;
-}
 #endif
 
 bool hasApfsPartitionPersonality(IOService *partition)
@@ -589,7 +580,6 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
 #if defined(NX721J_NATIVE_AES_DELAYED)
   bool aesRequested = false;
   bool aesMatchingStarted = false;
-  unsigned aesStage = 0;
   const auto reportAes = [&](const char *message) {
     return device->reportMountLog(*transport, kMountUserspaceImage4, message, __builtin_strlen(message));
   };
@@ -718,11 +708,21 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "IOResources invoking candidate driver start method",
                 "IOResources candidate driver start method returned true",
                 "IOResources candidate driver start method returned false",
+                "NativeAES entered start",
+                "NativeAES CBC functions unavailable",
+                "NativeAES calling base IOService start",
+                "NativeAES base IOService start failed",
+                "NativeAES known-answer test started",
+                "NativeAES known-answer test failed",
+                "NativeAES known-answer test passed",
+                "NativeAES software-key property call returned",
+                "NativeAES calling registerService",
+                "NativeAES registerService returned",
               };
               static_assert(sizeof(registrationStages) / sizeof(registrationStages[0]) <= 64,
                             "IOResources checkpoints must fit in the trace mask");
               uint64_t reportedStages = 0;
-              for (unsigned sample = 0; sample < 320; ++sample) {
+              for (unsigned sample = 0; sample < 380; ++sample) {
                 const uint64_t stages = nx721j_resources_trace_read();
                 for (unsigned stage = 1; stage < sizeof(registrationStages) / sizeof(registrationStages[0]); ++stage) {
                   const uint64_t bit = 1ULL << stage;
@@ -757,20 +757,6 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         }
       } else if (!reportAes("NativeAES personality build failed")) {
         break;
-      }
-    }
-    if (aesMatchingStarted) {
-      static constexpr const char *stages[] = {
-        "NativeAES start not observed", "NativeAES entered start", "NativeAES KAT started",
-        "NativeAES KAT failed", "NativeAES KAT passed, registering",
-        "NativeAES registerService returned", "NativeAES start prerequisites failed",
-      };
-      const unsigned observed = nativeAesStage();
-      if (observed != aesStage && observed < sizeof(stages) / sizeof(stages[0])) {
-        aesStage = observed;
-        if (!reportAes(stages[aesStage])) {
-          break;
-        }
       }
     }
 #endif

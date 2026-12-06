@@ -389,28 +389,36 @@ jobs:
             return true;
           }
           """
-          traced = """bool NativeAES::start(IOService *provider)
+          traced = """extern "C" void nx721j_resources_trace_native_aes(IOService *provider, unsigned phase);
+
+          bool NativeAES::start(IOService *provider)
           {
             const auto trace = [provider](unsigned stage) {
-              if (provider) provider->setProperty("NX721JNativeAESStage", stage, 32);
+              nx721j_resources_trace_native_aes(provider, stage);
             };
-            trace(1);
-            if (!g_crypto_funcs || !g_crypto_funcs->ccaes_cbc_encrypt || !g_crypto_funcs->ccaes_cbc_decrypt ||
-                !IOService::start(provider)) {
-              trace(6);
+            trace(54);
+            if (!g_crypto_funcs || !g_crypto_funcs->ccaes_cbc_encrypt || !g_crypto_funcs->ccaes_cbc_decrypt) {
+              trace(55);
               return false;
             }
-            trace(2);
+            trace(56);
+            if (!IOService::start(provider)) {
+              trace(57);
+              return false;
+            }
+            trace(58);
             native_aes_kat_status = knownAnswerTest(this) ? 1 : 2;
             if (native_aes_kat_status != 1) {
-              trace(3);
+              trace(59);
               return false;
             }
-            trace(4);
+            trace(60);
             setProperty("NativeAESSoftwareKeysOnly", true);
+            trace(61);
             native_aes_registered = 1;
+            trace(62);
             registerService();
-            trace(5);
+            trace(63);
             return true;
           }
           """
@@ -485,7 +493,9 @@ jobs:
 
           image = Path(sys.argv[1]).read_bytes()
           for marker in (
-              b"NX721JNativeAESStage",
+              b"NativeAES entered start",
+              b"NativeAES known-answer test passed",
+              b"NativeAES registerService returned",
               b"NativeAES personality build requested",
               b"NativeAES catalogue entry added without matching",
               b"NativeAES matching worker requested",
