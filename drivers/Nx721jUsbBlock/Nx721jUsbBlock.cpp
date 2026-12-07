@@ -742,7 +742,25 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "NativeAES matching job initialized",
                 "NativeAES matching config thread dequeued job",
                 "NativeAES matching config thread returned from doServiceMatch",
+                "NativeAES matching config thread calling doServiceMatch",
+                "NativeAES doServiceMatch entered",
+                "NativeAES calling IOCatalogue findDrivers",
+                "NativeAES IOCatalogue findDrivers returned",
+                "NativeAES dispatching first publish notifications",
+                "NativeAES first publish notifications returned",
+                "NativeAES probing matching candidates",
+                "NativeAES candidate probing returned",
+                "NativeAES marked matched in IOKit",
+                "NativeAES dispatching matched notifications",
+                "NativeAES matched notifications returned",
+                "NativeAES first-match notifications returned",
+                "NativeAES doServiceMatch cleanup finished",
+                "NativeAES invoking IOAESAccelerator waiter callback",
+                "NativeAES IOAESAccelerator waiter callback returned",
+                "IOAESAccelerator wait obtained NativeAES",
               };
+              static_assert(sizeof(nativeRegistrationStages) / sizeof(nativeRegistrationStages[0]) == 34,
+                            "NativeAES registration labels must match the recorded checkpoints");
               const auto reportStages = [&](uint64_t stages, uint64_t &reported, const auto &labels) {
                 for (unsigned stage = 0; stage < sizeof(labels) / sizeof(labels[0]); ++stage) {
                   const uint64_t bit = 1ULL << stage;
@@ -758,7 +776,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               };
               uint64_t reportedStages = 0;
               uint64_t reportedNativeStages = 0;
-              for (unsigned sample = 0; sample < 480; ++sample) {
+              for (unsigned sample = 0; sample < 540; ++sample) {
                 if (!reportStages(nx721j_resources_trace_read(), reportedStages, registrationStages) ||
                     !reportStages(nx721j_native_aes_registration_read(), reportedNativeStages,
                                   nativeRegistrationStages)) {

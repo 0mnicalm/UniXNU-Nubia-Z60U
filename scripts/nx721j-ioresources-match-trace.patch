@@ -1,8 +1,8 @@
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
-index 202db64..2f10e52 100644
+index ad84125..4937987 100644
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
-@@ -1027,9 +1027,126 @@ IOService::detach( IOService * provider )
+@@ -1028,9 +1028,135 @@ IOService::detach( IOService * provider )
   * Register instance - publish it for matching
   */
  
@@ -15,6 +15,8 @@ index 202db64..2f10e52 100644
 +static IOService *nx721j_native_aes_registration_service;
 +static const void *nx721j_native_aes_registration_job;
 +static uint64_t nx721j_native_aes_registration_stages;
++static IOService *nx721j_native_aes_matching_service;
++static thread_t nx721j_native_aes_matching_thread;
 +
 +extern "C" void
 +nx721j_resources_trace_arm(void)
@@ -62,6 +64,13 @@ index 202db64..2f10e52 100644
 +nx721j_native_aes_registration_record(unsigned phase)
 +{
 +	__atomic_fetch_or(&nx721j_native_aes_registration_stages, 1ULL << phase, __ATOMIC_RELEASE);
++}
++
++static bool
++nx721j_native_aes_matching_active(IOService *service)
++{
++	return current_thread() == __atomic_load_n(&nx721j_native_aes_matching_thread, __ATOMIC_ACQUIRE) &&
++	       service == __atomic_load_n(&nx721j_native_aes_matching_service, __ATOMIC_RELAXED);
 +}
 +
 +static void
@@ -129,7 +138,7 @@ index 202db64..2f10e52 100644
  	OSDataAllocation<char> pathBuf;
  	const char *        path;
  	const char *        skip;
-@@ -1044,16 +1161,34 @@ IOService::registerService( IOOptionBits options )
+@@ -1045,16 +1171,34 @@ IOService::registerService( IOOptionBits options )
  	}
  
  	if (parent != root) {
@@ -164,7 +173,7 @@ index 202db64..2f10e52 100644
  	IOInstallServiceSleepPlatformActions(this);
  
  	if ((this != gIOResources)
-@@ -1080,6 +1215,10 @@ IOService::registerService( IOOptionBits options )
+@@ -1081,6 +1225,10 @@ IOService::registerService( IOOptionBits options )
  		IOLog( "%s\n", path );
  	}
  
@@ -175,7 +184,7 @@ index 202db64..2f10e52 100644
  	startMatching( options );
  }
  
-@@ -1093,6 +1232,10 @@ IOService::startMatching( IOOptionBits options )
+@@ -1094,6 +1242,10 @@ IOService::startMatching( IOOptionBits options )
  	bool        sync;
  	bool        waitAgain;
  	bool        releaseAssertion = false;
@@ -186,7 +195,7 @@ index 202db64..2f10e52 100644
  
  	if (options & kIOServiceDextRequirePowerForMatching) {
  		bool ok = gIOPMRootDomain->acquireDriverKitMatchingAssertion() == kIOReturnSuccess;
-@@ -1102,6 +1245,7 @@ IOService::startMatching( IOOptionBits options )
+@@ -1103,6 +1255,7 @@ IOService::startMatching( IOOptionBits options )
  		releaseAssertion = true;
  	}
  
@@ -194,7 +203,7 @@ index 202db64..2f10e52 100644
  	lockForArbitration();
  
  	sync = (options & kIOServiceSynchronous)
-@@ -1137,17 +1281,34 @@ IOService::startMatching( IOOptionBits options )
+@@ -1138,17 +1291,34 @@ IOService::startMatching( IOOptionBits options )
  	}
  
  	unlockForArbitration();
@@ -229,7 +238,7 @@ index 202db64..2f10e52 100644
  			do {
  				if ((__state[1] & kIOServiceNeedConfigState)) {
  					doServiceMatch( options );
-@@ -1176,12 +1337,18 @@ IOService::startMatching( IOOptionBits options )
+@@ -1177,12 +1347,18 @@ IOService::startMatching( IOOptionBits options )
  					thread_block(THREAD_CONTINUE_NULL);
  				}
  			} while (waitAgain);
@@ -248,7 +257,7 @@ index 202db64..2f10e52 100644
  }
  
  
-@@ -1284,8 +1451,13 @@ _IOServiceJob::startJob( IOService * nub, int type,
+@@ -1285,8 +1461,13 @@ _IOServiceJob::startJob( IOService * nub, int type,
      IOOptionBits options )
  {
  	_IOServiceJob *     job;
@@ -262,7 +271,7 @@ index 202db64..2f10e52 100644
  	if (job && !job->init()) {
  		job->release();
  		job = NULL;
-@@ -1296,7 +1468,17 @@ _IOServiceJob::startJob( IOService * nub, int type,
+@@ -1297,7 +1478,17 @@ _IOServiceJob::startJob( IOService * nub, int type,
  		job->nub        = nub;
  		job->options    = options;
  		nub->retain();          // thread will release()
@@ -280,7 +289,25 @@ index 202db64..2f10e52 100644
  	}
  
  	return job;
-@@ -3908,6 +4090,11 @@ IOService::probeCandidates( OSOrderedSet * matches )
+@@ -3828,7 +4019,17 @@ IOService::invokeNotifier( _IOServiceNotifier * notify )
+ 	UNLOCKNOTIFY();
+ 
+ 	if (willNotify) {
++		const OSString *requested = nx721j_native_aes_matching_active(this) &&
++		    notify->handler == &IOService::syncNotificationHandler && notify->matching ?
++		    OSDynamicCast(OSString, notify->matching->getObject(gIOProviderClassKey)) : nullptr;
++		const bool traceAesWaiter = requested && requested->isEqualTo("IOAESAccelerator");
++		if (traceAesWaiter) {
++			nx721j_native_aes_registration_pause(31);
++		}
+ 		ret = (*notify->handler)(notify->target, notify->ref, this, notify);
++		if (traceAesWaiter) {
++			nx721j_native_aes_registration_record(32);
++		}
+ 
+ 		LOCKWRITENOTIFY();
+ 		queue_remove( &notify->handlerInvocations, &invocation,
+@@ -3909,6 +4110,11 @@ IOService::probeCandidates( OSOrderedSet * matches )
  	uint32_t                    dextCount;
  	bool                        isDext;
  	bool                        categoryConsumed;
@@ -292,7 +319,7 @@ index 202db64..2f10e52 100644
  
  	rematchCountProp = NULL;
  	count = 0;
-@@ -3922,6 +4109,9 @@ IOService::probeCandidates( OSOrderedSet * matches )
+@@ -3923,6 +4129,9 @@ IOService::probeCandidates( OSOrderedSet * matches )
  		removeProperty(gIORematchPersonalityKey);
  	}
  	dextCount = 0;
@@ -302,7 +329,7 @@ index 202db64..2f10e52 100644
  
  	assert( matches );
  	while (!needReloc
-@@ -3931,7 +4121,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
+@@ -3932,7 +4141,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
  
  		if ((notify = OSDynamicCast( _IOServiceNotifier, nextMatch ))) {
  			if (0 == (__state[0] & kIOServiceInactiveState)) {
@@ -316,7 +343,7 @@ index 202db64..2f10e52 100644
  			}
  			nextMatch->release();
  			nextMatch = NULL;
-@@ -3942,6 +4138,9 @@ IOService::probeCandidates( OSOrderedSet * matches )
+@@ -3943,6 +4158,9 @@ IOService::probeCandidates( OSOrderedSet * matches )
  			continue;
  		}
  
@@ -326,7 +353,7 @@ index 202db64..2f10e52 100644
  		props = NULL;
  #if IOMATCHDEBUG
  		debugFlags = getDebugFlags( match );
-@@ -4026,7 +4225,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
+@@ -4027,7 +4245,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
  			}
  
  			// Check to see if driver reloc has been loaded.
@@ -340,7 +367,7 @@ index 202db64..2f10e52 100644
  			if (needReloc) {
  				nx721j_apfs_stage(traceApfs, 17);
  #if IOMATCHDEBUG
-@@ -4092,7 +4297,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
+@@ -4093,7 +4317,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
  				//IOLog("%s alloc (symbol %p props %p)\n", symbol->getCStringNoCopy(), IOSERVICE_OBFUSCATE(symbol), IOSERVICE_OBFUSCATE(props));
  
  				// alloc the driver instance
@@ -354,7 +381,7 @@ index 202db64..2f10e52 100644
  
  				if (!inst || !OSDynamicCast(IOService, inst)) {
  					IOLog("Couldn't alloc class \"%s\"\n",
-@@ -4137,7 +4348,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
+@@ -4138,7 +4368,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
  #endif
  				const bool traceApfs = nx721j_trace_apfs(this, symbol);
  				nx721j_apfs_stage(traceApfs, 18);
@@ -368,7 +395,7 @@ index 202db64..2f10e52 100644
  				nx721j_apfs_stage(traceApfs, newInst ? 20 : 19);
  				inst->detach( this );
  				if (NULL == newInst) {
-@@ -4257,7 +4474,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
+@@ -4258,7 +4494,13 @@ IOService::probeCandidates( OSOrderedSet * matches )
  						 * If a dext fails to start because an upgrade happened
  						 * concurrently, then the matching process has to restart
  						 */
@@ -382,7 +409,7 @@ index 202db64..2f10e52 100644
  #if IOMATCHDEBUG
  						if ((debugFlags & kIOLogStart) && (false == started)) {
  							LOG( "%s::start(%s) <%d> failed\n", inst->getName(), getName(),
-@@ -4820,14 +5043,32 @@ IOService::startCandidate( IOService * service )
+@@ -4821,14 +5063,32 @@ IOService::startCandidate( IOService * service )
  	OSObject          * prop;
  	IOUserServer      * userServer;
  	bool                ph;
@@ -415,7 +442,7 @@ index 202db64..2f10e52 100644
  	}
  	if (!ok) {
  		OSSafeReleaseNULL(obj);
-@@ -4984,9 +5225,15 @@ IOService::startCandidate( IOService * service )
+@@ -4985,9 +5245,15 @@ IOService::startCandidate( IOService * service )
  	}
  
  	const bool traceApfs = nx721j_trace_apfs(this, OSDynamicCast(OSString, service->getProperty(gIOClassKey)));
@@ -431,13 +458,18 @@ index 202db64..2f10e52 100644
  
  	if (recordTime) {
  		clock_get_uptime(&endTime);
-@@ -5377,12 +5624,24 @@ IOService::doServiceMatch( IOOptionBits options )
+@@ -5378,12 +5644,35 @@ IOService::doServiceMatch( IOOptionBits options )
  	bool                reRegistered = true;
  	bool                didRegister;
  	OSArray *           notifiers[2] = {NULL};
 +	const bool trace = this == gIOResources && current_thread() ==
 +	    __atomic_load_n(&nx721j_resources_trace_config_thread, __ATOMIC_ACQUIRE);
 +	bool traceFirstPass = trace;
++	const bool traceNativeAES = nx721j_native_aes_matching_active(this);
++	bool traceNativeAESFirstPass = traceNativeAES;
++	if (traceNativeAES) {
++		nx721j_native_aes_registration_pause(19);
++	}
 +	if (trace) {
 +		nx721j_resources_pause(22);
 +	}
@@ -449,50 +481,79 @@ index 202db64..2f10e52 100644
 +		if (traceFirstPass) {
 +			nx721j_resources_pause(23);
 +		}
++		if (traceNativeAESFirstPass) {
++			nx721j_native_aes_registration_pause(20);
++		}
  		matches = gIOCatalogue->findDrivers( this, &catalogGeneration );
++		if (traceNativeAESFirstPass) {
++			nx721j_native_aes_registration_pause(21);
++		}
 +		if (traceFirstPass) {
 +			nx721j_resources_pause(24);
 +		}
  		// the matches list should always be created by findDrivers()
  		if (matches) {
  			lockForArbitration();
-@@ -5424,7 +5683,13 @@ IOService::doServiceMatch( IOOptionBits options )
+@@ -5425,7 +5714,19 @@ IOService::doServiceMatch( IOOptionBits options )
  
  			UNLOCKNOTIFY();
  			unlockForArbitration();
 +			if (traceFirstPass) {
 +				nx721j_resources_pause(25);
 +			}
++			if (traceNativeAESFirstPass) {
++				nx721j_native_aes_registration_pause(22);
++			}
  			invokeNotifiers(&notifiers[0]);
++			if (traceNativeAESFirstPass) {
++				nx721j_native_aes_registration_pause(23);
++			}
 +			if (traceFirstPass) {
 +				nx721j_resources_pause(26);
 +			}
  			if (keepGuessing && matches->getCount() && (kIOReturnSuccess == getResources())) {
  				if ((this == gIOResources) || (this == gIOUserResources)) {
  					if (resourceKeys) {
-@@ -5432,7 +5697,13 @@ IOService::doServiceMatch( IOOptionBits options )
+@@ -5433,7 +5734,19 @@ IOService::doServiceMatch( IOOptionBits options )
  					}
  					resourceKeys = copyPropertyKeys();
  				}
 +				if (traceFirstPass) {
 +					nx721j_resources_pause(27);
 +				}
++				if (traceNativeAESFirstPass) {
++					nx721j_native_aes_registration_pause(24);
++				}
  				probeCandidates( matches );
++				if (traceNativeAESFirstPass) {
++					nx721j_native_aes_registration_pause(25);
++				}
 +				if (traceFirstPass) {
 +					nx721j_resources_pause(28);
 +				}
  			} else {
  				matches->release();
  			}
-@@ -5448,6 +5719,7 @@ IOService::doServiceMatch( IOOptionBits options )
+@@ -5449,6 +5762,8 @@ IOService::doServiceMatch( IOOptionBits options )
  		if (keepGuessing) {
  			unlockForArbitration();
  		}
 +		traceFirstPass = false;
++		traceNativeAESFirstPass = false;
  	}
  
  	if ((0 == (__state[0] & kIOServiceInactiveState))
-@@ -5466,6 +5738,9 @@ IOService::doServiceMatch( IOOptionBits options )
+@@ -5459,6 +5774,9 @@ IOService::doServiceMatch( IOOptionBits options )
+ 
+ 		notifiers[0] = copyNotifiers(gIOMatchedNotification,
+ 		    kIOServiceMatchedState, 0xffffffff);
++		if (traceNativeAES && (__state[0] & kIOServiceMatchedState)) {
++			nx721j_native_aes_registration_record(26);
++		}
+ 		if (0 == (__state[0] & kIOServiceFirstMatchState)) {
+ 			notifiers[1] = copyNotifiers(gIOFirstMatchNotification,
+ 			    kIOServiceFirstMatchState, 0xffffffff);
+@@ -5467,13 +5785,28 @@ IOService::doServiceMatch( IOOptionBits options )
  
  	__state[1] &= ~kIOServiceConfigRunning;
  	unlockForArbitration();
@@ -502,17 +563,36 @@ index 202db64..2f10e52 100644
  
  	if (resourceKeys) {
  		resourceKeys->release();
-@@ -5473,6 +5748,9 @@ IOService::doServiceMatch( IOOptionBits options )
+ 	}
  
++	if (traceNativeAES) {
++		nx721j_native_aes_registration_pause(27);
++	}
  	invokeNotifiers(&notifiers[0]);
++	if (traceNativeAES) {
++		nx721j_native_aes_registration_pause(28);
++	}
  	invokeNotifiers(&notifiers[1]);
++	if (traceNativeAES) {
++		nx721j_native_aes_registration_pause(29);
++	}
 +	if (trace) {
 +		nx721j_resources_pause(30);
 +	}
  
  	lockForArbitration();
  	__state[1] &= ~kIOServiceConfigState;
-@@ -5906,6 +6184,19 @@ _IOConfigThread::main(void * arg, wait_result_t result)
+@@ -5481,6 +5814,9 @@ IOService::doServiceMatch( IOOptionBits options )
+ 
+ 	_adjustBusy( -1 );
+ 	unlockForArbitration();
++	if (traceNativeAES) {
++		nx721j_native_aes_registration_record(30);
++	}
+ }
+ 
+ UInt32
+@@ -5907,6 +6243,19 @@ _IOConfigThread::main(void * arg, wait_result_t result)
  
  		if (job) {
  			nub = job->nub;
@@ -532,16 +612,23 @@ index 202db64..2f10e52 100644
  
  			if (gIOKitDebug & kIOLogConfig) {
  				LOG("config(%p): starting on %s, %d\n",
-@@ -5914,7 +6205,18 @@ _IOConfigThread::main(void * arg, wait_result_t result)
+@@ -5915,7 +6264,25 @@ _IOConfigThread::main(void * arg, wait_result_t result)
  
  			switch (job->type) {
  			case kMatchNubJob:
++				if (traceNativeAES) {
++					__atomic_store_n(&nx721j_native_aes_matching_service, nub, __ATOMIC_RELAXED);
++					__atomic_store_n(&nx721j_native_aes_matching_thread, current_thread(), __ATOMIC_RELEASE);
++					nx721j_native_aes_registration_pause(18);
++				}
 +				if (trace) {
 +					__atomic_store_n(&nx721j_resources_trace_config_thread, current_thread(), __ATOMIC_RELEASE);
 +					nx721j_resources_pause(21);
 +				}
  				nub->doServiceMatch( job->options );
 +				if (traceNativeAES) {
++					__atomic_store_n(&nx721j_native_aes_matching_thread, THREAD_NULL, __ATOMIC_RELEASE);
++					__atomic_store_n(&nx721j_native_aes_matching_service, nullptr, __ATOMIC_RELAXED);
 +					nx721j_native_aes_registration_record(17);
 +				}
 +				if (trace) {
@@ -551,7 +638,7 @@ index 202db64..2f10e52 100644
  				break;
  
  			default:
-@@ -6003,12 +6305,19 @@ _IOServiceJob::pingConfig( _IOServiceJob * job )
+@@ -6004,12 +6371,19 @@ _IOServiceJob::pingConfig( _IOServiceJob * job )
  
  	assert( job );
  	nub = job->nub;
@@ -571,7 +658,7 @@ index 202db64..2f10e52 100644
  	} else {
  		gJobs->setLastObject( job );
  	}
-@@ -6029,17 +6338,32 @@ _IOServiceJob::pingConfig( _IOServiceJob * job )
+@@ -6030,17 +6404,32 @@ _IOServiceJob::pingConfig( _IOServiceJob * job )
  	}
  
  	IOUnlock( gJobsLock );
@@ -604,3 +691,13 @@ index 202db64..2f10e52 100644
  }
  
  struct IOServiceMatchContext {
+@@ -6728,6 +7117,9 @@ IOService::waitForMatchingService( OSDictionary * matching,
+ 	if (record) {
+ 		os_atomic_store(&nx721j_aes_wait_phase,
+ 		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
++		if (result && result->metaCast("NativeAES")) {
++			nx721j_native_aes_registration_pause(33);
++		}
+ 	}
+ 	return result;
+ }
