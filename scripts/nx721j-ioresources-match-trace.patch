@@ -1,5 +1,5 @@
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
-index ad84125..e18677b 100644
+index ad84125..06171d5 100644
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
 @@ -1028,9 +1028,135 @@ IOService::detach( IOService * provider )
@@ -691,10 +691,33 @@ index ad84125..e18677b 100644
  }
  
  struct IOServiceMatchContext {
-@@ -6676,6 +7065,17 @@ static uint64_t nx721j_aes_wait_tid;
+@@ -6675,6 +7064,39 @@ enum {
+ static uint64_t nx721j_aes_wait_tid;
  static uintptr_t nx721j_aes_wait_caller;
  static unsigned nx721j_aes_wait_phase;
- 
++static uint64_t nx721j_native_aes_call_state[2];
++
++extern "C" void
++nx721j_native_aes_trace_call(unsigned method, unsigned phase, int status)
++{
++	if (method >= 2 || os_atomic_load(&nx721j_aes_wait_phase, acquire) != kNx721jAesWaitMatched ||
++	    os_atomic_load(&nx721j_aes_wait_tid, relaxed) != thread_tid(current_thread())) {
++		return;
++	}
++	const uint64_t previous = __atomic_load_n(&nx721j_native_aes_call_state[method], __ATOMIC_RELAXED);
++	if ((previous >> 32) < phase) {
++		const uint64_t state = (static_cast<uint64_t>(phase) << 32) | static_cast<uint32_t>(status);
++		__atomic_store_n(&nx721j_native_aes_call_state[method], state, __ATOMIC_RELEASE);
++		IOSleep(500);
++	}
++}
++
++extern "C" uint64_t
++nx721j_native_aes_call_read(unsigned method)
++{
++	return method < 2 ? __atomic_load_n(&nx721j_native_aes_call_state[method], __ATOMIC_ACQUIRE) : 0;
++}
++
 +extern "C" unsigned
 +nx721j_aes_wait_read(uint64_t *tid, uintptr_t *caller)
 +{
@@ -705,11 +728,10 @@ index ad84125..e18677b 100644
 +	}
 +	return phase;
 +}
-+
+ 
  static int
  nx721j_matched_service(const char *name)
- {
-@@ -6728,6 +7128,9 @@ IOService::waitForMatchingService( OSDictionary * matching,
+@@ -6728,6 +7150,9 @@ IOService::waitForMatchingService( OSDictionary * matching,
  	if (record) {
  		os_atomic_store(&nx721j_aes_wait_phase,
  		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);

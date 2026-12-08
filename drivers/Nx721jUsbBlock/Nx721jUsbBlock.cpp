@@ -36,6 +36,7 @@ extern "C" uint64_t nx721j_resources_trace_read();
 extern "C" const char *nx721j_resources_trace_candidate();
 extern "C" uint64_t nx721j_native_aes_registration_read();
 extern "C" unsigned nx721j_aes_wait_read(uint64_t *tid, uintptr_t *caller);
+extern "C" uint64_t nx721j_native_aes_call_read(unsigned method);
 #endif
 
 namespace {
@@ -778,6 +779,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               uint64_t reportedStages = 0;
               uint64_t reportedNativeStages = 0;
               unsigned reportedWaitPhase = 0;
+              uint64_t reportedCalls[2] = {};
               for (unsigned sample = 0; sample < 540; ++sample) {
                 uint64_t waitTid = 0;
                 uintptr_t waitCaller = 0;
@@ -793,6 +795,23 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                     break;
                   }
                   reportedWaitPhase = waitPhase;
+                }
+                for (unsigned method = 0; method < 2; ++method) {
+                  const uint64_t call = nx721j_native_aes_call_read(method);
+                  if (call != reportedCalls[method]) {
+                    char message[112];
+                    snprintf(message, sizeof(message), "NativeAES waiter call %s phase=%u status=0x%08x",
+                             method == 0 ? "descriptor" : "address",
+                             static_cast<unsigned>(call >> 32), static_cast<unsigned>(call));
+                    if (!reportAes(message)) {
+                      heartbeatOk = false;
+                      break;
+                    }
+                    reportedCalls[method] = call;
+                  }
+                }
+                if (!heartbeatOk) {
+                  break;
                 }
                 if (!reportStages(nx721j_resources_trace_read(), reportedStages, registrationStages) ||
                     !reportStages(nx721j_native_aes_registration_read(), reportedNativeStages,

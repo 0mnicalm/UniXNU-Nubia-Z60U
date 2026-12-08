@@ -373,6 +373,7 @@ jobs:
             if [ "$NX721J_NATIVE_AES_DELAYED" = true ]; then
               python3 - "$tree/drivers/NativeAES/NativeAES.cpp" <<'PY'
           from pathlib import Path
+          import re
           import sys
 
           source = Path(sys.argv[1])
@@ -424,7 +425,26 @@ jobs:
           """
           if text.count(start) != 1:
               raise SystemExit("Pinned NativeAES start body differs")
-          source.write_text(text.replace(start, traced))
+          text = text.replace(start, traced)
+          prefix = 'extern "C" void nx721j_native_aes_trace_call(unsigned method, unsigned phase, int status);\n\n'
+          first = text.index("IOReturn NativeAES::performAES(IOMemoryDescriptor *")
+          second = text.index("IOReturn NativeAES::performAES(void *", first)
+          methods = []
+          for method, original, expected_returns in (
+              (0, text[first:second], 8), (1, text[second:], 3)):
+              opening = original.index("\n{\n") + 3
+              body = original[opening:]
+              body, count = re.subn(r"\breturn ([^;\n]+);", r"return traceResult(\1);", body)
+              if count != expected_returns:
+                  raise SystemExit(f"Unexpected return count in NativeAES method {method}: {count}")
+              hooks = f"""  nx721j_native_aes_trace_call({method}, 1, 0);
+            const auto traceResult = [](IOReturn result) {{
+              nx721j_native_aes_trace_call({method}, 2, result);
+              return result;
+            }};
+          """
+              methods.append(original[:opening] + hooks + body)
+          source.write_text(text[:first] + prefix + "".join(methods))
           PY
             fi
             python3 - "$GITHUB_WORKSPACE" <<'PY'
@@ -501,6 +521,7 @@ jobs:
               b"NativeAES doServiceMatch entered",
               b"IOAESAccelerator wait obtained NativeAES",
               b"IOAESAccelerator wait phase=%u tid=%llu caller=0x%llx",
+              b"NativeAES waiter call %s phase=%u status=0x%08x",
               b"NativeAES personality build requested",
               b"NativeAES catalogue entry added without matching",
               b"NativeAES matching worker requested",
