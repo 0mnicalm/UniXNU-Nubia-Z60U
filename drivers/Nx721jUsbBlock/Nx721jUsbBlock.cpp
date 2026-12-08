@@ -37,6 +37,7 @@ extern "C" const char *nx721j_resources_trace_candidate();
 extern "C" uint64_t nx721j_native_aes_registration_read();
 extern "C" unsigned nx721j_aes_wait_read(uint64_t *tid, uintptr_t *caller);
 extern "C" uint64_t nx721j_native_aes_call_read(unsigned method);
+extern "C" int nx721j_aes_exception_read(unsigned kind, char *message, unsigned capacity);
 #endif
 
 namespace {
@@ -781,7 +782,23 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               uint64_t reportedNativeStages = 0;
               unsigned reportedWaitPhase = 0;
               uint64_t reportedCalls[2] = {};
+              unsigned reportedExceptions = 0;
               for (unsigned sample = 0; sample < 620; ++sample) {
+                for (unsigned kind = 0; kind < 3; ++kind) {
+                  const unsigned bit = 1U << kind;
+                  char message[128];
+                  if (!(reportedExceptions & bit) &&
+                      nx721j_aes_exception_read(kind, message, sizeof(message)) > 0) {
+                    if (!reportAes(message)) {
+                      heartbeatOk = false;
+                      break;
+                    }
+                    reportedExceptions |= bit;
+                  }
+                }
+                if (!heartbeatOk) {
+                  break;
+                }
                 uint64_t waitTid = 0;
                 uintptr_t waitCaller = 0;
                 const unsigned waitPhase = nx721j_aes_wait_read(&waitTid, &waitCaller);

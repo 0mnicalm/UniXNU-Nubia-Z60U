@@ -1,5 +1,5 @@
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
-index ad84125..d537650 100644
+index ad84125..a64faad 100644
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
 @@ -1028,9 +1028,135 @@ IOService::detach( IOService * provider )
@@ -691,11 +691,55 @@ index ad84125..d537650 100644
  }
  
  struct IOServiceMatchContext {
-@@ -6675,6 +7064,39 @@ enum {
+@@ -6675,6 +7064,83 @@ enum {
  static uint64_t nx721j_aes_wait_tid;
  static uintptr_t nx721j_aes_wait_caller;
  static unsigned nx721j_aes_wait_phase;
 +static uint64_t nx721j_native_aes_call_state[2];
++static uint64_t nx721j_aes_exception_tid;
++
++struct nx721j_aes_exception_snapshot {
++	unsigned state;
++	uint32_t esr;
++	uintptr_t pc;
++	uintptr_t lr;
++	uintptr_t far;
++};
++static nx721j_aes_exception_snapshot nx721j_aes_exceptions[3];
++
++extern "C" void
++nx721j_aes_exception_record(unsigned kind, uint32_t esr, uintptr_t pc, uintptr_t lr, uintptr_t far)
++{
++	const uint64_t target = __atomic_load_n(&nx721j_aes_exception_tid, __ATOMIC_ACQUIRE);
++	if (kind >= 3 || !target || target != thread_tid(current_thread())) {
++		return;
++	}
++	auto &snapshot = nx721j_aes_exceptions[kind];
++	unsigned empty = 0;
++	if (__atomic_compare_exchange_n(&snapshot.state, &empty, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
++		snapshot.esr = esr;
++		snapshot.pc = pc;
++		snapshot.lr = lr;
++		snapshot.far = far;
++		__atomic_store_n(&snapshot.state, 2, __ATOMIC_RELEASE);
++	}
++}
++
++extern "C" int
++nx721j_aes_exception_read(unsigned kind, char *message, unsigned capacity)
++{
++	static const char *const names[] = { "synchronous", "SError", "fatal" };
++	if (kind >= sizeof(names) / sizeof(names[0])) {
++		return 0;
++	}
++	const auto &snapshot = nx721j_aes_exceptions[kind];
++	if (__atomic_load_n(&snapshot.state, __ATOMIC_ACQUIRE) != 2) {
++		return 0;
++	}
++	return snprintf(message, capacity, "AppleImage4 exception %s ESR=%08x PC=%llx LR=%llx FAR=%llx",
++	    names[kind], snapshot.esr, (unsigned long long)snapshot.pc,
++	    (unsigned long long)snapshot.lr, (unsigned long long)snapshot.far);
++}
 +
 +extern "C" void
 +nx721j_native_aes_trace_call(unsigned method, unsigned phase, int status)
@@ -731,7 +775,7 @@ index ad84125..d537650 100644
  
  static int
  nx721j_matched_service(const char *name)
-@@ -6728,6 +7150,13 @@ IOService::waitForMatchingService( OSDictionary * matching,
+@@ -6728,6 +7194,14 @@ IOService::waitForMatchingService( OSDictionary * matching,
  	if (record) {
  		os_atomic_store(&nx721j_aes_wait_phase,
  		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
@@ -741,7 +785,50 @@ index ad84125..d537650 100644
 +			// The diagnostic is on the waiter's thread after the notification lock is released.
 +			IOSleep(8000);
 +			nx721j_native_aes_registration_pause(34);
++			__atomic_store_n(&nx721j_aes_exception_tid, thread_tid(current_thread()), __ATOMIC_RELEASE);
 +		}
  	}
  	return result;
  }
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index ff5296d..3b6814b 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -130,6 +130,7 @@ _Static_assert(ARM64_KDBG_CODE_GUEST <= KDBG_CODE_MAX, "arm64 KDBG trace codes o
+ _Static_assert(ARM64_KDBG_CODE_GUEST <= UINT16_MAX, "arm64 KDBG trace codes out of range");
+ 
+ void panic_with_thread_kernel_state(const char *msg, arm_saved_state_t *ss) __abortlike;
++extern void nx721j_aes_exception_record(unsigned kind, uint32_t esr, uintptr_t pc, uintptr_t lr, uintptr_t far);
+ 
+ void sleh_synchronous_sp1(arm_context_t *, uint32_t, vm_offset_t) __abortlike;
+ void sleh_synchronous(arm_context_t *, uint32_t, vm_offset_t, bool);
+@@ -469,6 +470,9 @@ panic_with_thread_kernel_state(const char *msg, arm_saved_state_t *ss)
+ 	arm_saved_state64_t *state = saved_state64(ss);
+ 
+ 	os_atomic_cmpxchg(&original_faulting_state, NULL, state, seq_cst);
++	if (ss_valid) {
++		nx721j_aes_exception_record(2, state->esr, state->pc, state->lr, state->far);
++	}
+ 
+ 	// rdar://80659177
+ 	// Read SoCD tracepoints up to twice — once the first time we call panic and
+@@ -640,6 +644,9 @@ sleh_synchronous(arm_context_t *context, uint32_t esr, vm_offset_t far, __unused
+ 	}
+ #endif
+ 	bool is_user = PSR64_IS_USER(get_saved_state_cpsr(state));
++	if (!is_user && is_saved_state64(state)) {
++		nx721j_aes_exception_record(0, esr, get_saved_state_pc(state), saved_state64(state)->lr, far);
++	}
+ 
+ #if CONFIG_SPTM
+ 	// Lockdown should only be initiated for kernel exceptions
+@@ -2254,6 +2261,9 @@ sleh_serror(arm_context_t *context, uint32_t esr, vm_offset_t far)
+ 	}
+ 
+ 	ASSERT_CONTEXT_SANITY(context);
++	if (!PSR64_IS_USER(get_saved_state_cpsr(state)) && is_saved_state64(state)) {
++		nx721j_aes_exception_record(1, esr, get_saved_state_pc(state), saved_state64(state)->lr, far);
++	}
+ 	arm64_platform_error(state, esr, far, PLAT_ERR_SRC_ASYNC);
+ #if MACH_ASSERT
+ 	if (preemption_level != sleh_get_preemption_level()) {
