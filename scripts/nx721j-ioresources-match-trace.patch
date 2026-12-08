@@ -1,5 +1,5 @@
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
-index ad84125..06171d5 100644
+index ad84125..d537650 100644
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
 @@ -1028,9 +1028,135 @@ IOService::detach( IOService * provider )
@@ -731,12 +731,16 @@ index ad84125..06171d5 100644
  
  static int
  nx721j_matched_service(const char *name)
-@@ -6728,6 +7150,9 @@ IOService::waitForMatchingService( OSDictionary * matching,
+@@ -6728,6 +7150,13 @@ IOService::waitForMatchingService( OSDictionary * matching,
  	if (record) {
  		os_atomic_store(&nx721j_aes_wait_phase,
  		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
 +		if (result && result->metaCast("NativeAES")) {
-+			nx721j_native_aes_registration_pause(33);
++			nx721j_native_aes_registration_record(33);
++			// Separate IOKit worker completion from the waiter resuming its caller.
++			// The diagnostic is on the waiter's thread after the notification lock is released.
++			IOSleep(8000);
++			nx721j_native_aes_registration_pause(34);
 +		}
  	}
  	return result;

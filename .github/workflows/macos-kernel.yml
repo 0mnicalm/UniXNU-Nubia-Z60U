@@ -520,6 +520,7 @@ jobs:
               b"NativeAES startMatching arbitration released",
               b"NativeAES doServiceMatch entered",
               b"IOAESAccelerator wait obtained NativeAES",
+              b"IOAESAccelerator returning NativeAES to caller",
               b"IOAESAccelerator wait phase=%u tid=%llu caller=0x%llx",
               b"NativeAES waiter call %s phase=%u status=0x%08x",
               b"NativeAES personality build requested",

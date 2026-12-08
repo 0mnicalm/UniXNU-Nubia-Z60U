@@ -759,9 +759,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 "NativeAES doServiceMatch cleanup finished",
                 "NativeAES invoking IOAESAccelerator waiter callback",
                 "NativeAES IOAESAccelerator waiter callback returned",
-                "IOAESAccelerator wait obtained NativeAES",
+                "IOAESAccelerator wait obtained NativeAES, holding caller return",
+                "IOAESAccelerator returning NativeAES to caller",
               };
-              static_assert(sizeof(nativeRegistrationStages) / sizeof(nativeRegistrationStages[0]) == 34,
+              static_assert(sizeof(nativeRegistrationStages) / sizeof(nativeRegistrationStages[0]) == 35,
                             "NativeAES registration labels must match the recorded checkpoints");
               const auto reportStages = [&](uint64_t stages, uint64_t &reported, const auto &labels) {
                 for (unsigned stage = 0; stage < sizeof(labels) / sizeof(labels[0]); ++stage) {
@@ -780,7 +781,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               uint64_t reportedNativeStages = 0;
               unsigned reportedWaitPhase = 0;
               uint64_t reportedCalls[2] = {};
-              for (unsigned sample = 0; sample < 540; ++sample) {
+              for (unsigned sample = 0; sample < 620; ++sample) {
                 uint64_t waitTid = 0;
                 uintptr_t waitCaller = 0;
                 const unsigned waitPhase = nx721j_aes_wait_read(&waitTid, &waitCaller);
