@@ -1,5 +1,5 @@
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
-index ad84125..4937987 100644
+index ad84125..e18677b 100644
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
 @@ -1028,9 +1028,135 @@ IOService::detach( IOService * provider )
@@ -691,7 +691,25 @@ index ad84125..4937987 100644
  }
  
  struct IOServiceMatchContext {
-@@ -6728,6 +7117,9 @@ IOService::waitForMatchingService( OSDictionary * matching,
+@@ -6676,6 +7065,17 @@ static uint64_t nx721j_aes_wait_tid;
+ static uintptr_t nx721j_aes_wait_caller;
+ static unsigned nx721j_aes_wait_phase;
+ 
++extern "C" unsigned
++nx721j_aes_wait_read(uint64_t *tid, uintptr_t *caller)
++{
++	const unsigned phase = os_atomic_load(&nx721j_aes_wait_phase, acquire);
++	if (phase) {
++		*tid = os_atomic_load(&nx721j_aes_wait_tid, relaxed);
++		*caller = nx721j_aes_wait_caller;
++	}
++	return phase;
++}
++
+ static int
+ nx721j_matched_service(const char *name)
+ {
+@@ -6728,6 +7128,9 @@ IOService::waitForMatchingService( OSDictionary * matching,
  	if (record) {
  		os_atomic_store(&nx721j_aes_wait_phase,
  		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);

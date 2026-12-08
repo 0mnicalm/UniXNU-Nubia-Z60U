@@ -35,6 +35,7 @@ extern "C" void nx721j_resources_trace_disarm();
 extern "C" uint64_t nx721j_resources_trace_read();
 extern "C" const char *nx721j_resources_trace_candidate();
 extern "C" uint64_t nx721j_native_aes_registration_read();
+extern "C" unsigned nx721j_aes_wait_read(uint64_t *tid, uintptr_t *caller);
 #endif
 
 namespace {
@@ -776,7 +777,23 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               };
               uint64_t reportedStages = 0;
               uint64_t reportedNativeStages = 0;
+              unsigned reportedWaitPhase = 0;
               for (unsigned sample = 0; sample < 540; ++sample) {
+                uint64_t waitTid = 0;
+                uintptr_t waitCaller = 0;
+                const unsigned waitPhase = nx721j_aes_wait_read(&waitTid, &waitCaller);
+                if (waitPhase != reportedWaitPhase) {
+                  char message[112];
+                  snprintf(message, sizeof(message),
+                           "IOAESAccelerator wait phase=%u tid=%llu caller=0x%llx",
+                           waitPhase, static_cast<unsigned long long>(waitTid),
+                           static_cast<unsigned long long>(waitCaller));
+                  if (!reportAes(message)) {
+                    heartbeatOk = false;
+                    break;
+                  }
+                  reportedWaitPhase = waitPhase;
+                }
                 if (!reportStages(nx721j_resources_trace_read(), reportedStages, registrationStages) ||
                     !reportStages(nx721j_native_aes_registration_read(), reportedNativeStages,
                                   nativeRegistrationStages)) {
