@@ -22,7 +22,7 @@
 extern "C" uint32_t nx721j_apfs_match_trace();
 extern "C" void nx721j_usb_apfs_user_publish(const char *devicePath);
 extern "C" int nx721j_usb_apfs_user_result();
-extern "C" int nx721j_usb_apfs_mount_errno();
+extern "C" int nx721j_usb_apfs_mount_errno(int *stage);
 extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached);
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
@@ -92,6 +92,7 @@ enum MountStage : UInt32 {
   kMountUserspaceThreadStack,
   kMountUserspaceImage4,
   kMountUserspaceErrno,
+  kMountUserspaceStage,
 };
 
 #if defined(NX721J_NATIVE_AES_DELAYED)
@@ -582,7 +583,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   int userspaceResult = -1;
   const auto reportUserResult = [&](int result) {
     if (result == 3) {
-      const int error = nx721j_usb_apfs_mount_errno();
+      int stage = 0;
+      const int error = nx721j_usb_apfs_mount_errno(&stage);
+      if (!device->reportMountResult(*transport, kMountUserspaceStage, stage)) {
+        return false;
+      }
       // Send the mount diagnostic first, before PID 1 can exit during handoff.
       if (!device->reportMountResult(*transport, kMountUserspaceErrno,
                                      error < 0 ? 255 : (error > 253 ? 254 : error))) {

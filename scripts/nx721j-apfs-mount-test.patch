@@ -9,11 +9,21 @@
  #include <sys/uio_internal.h>
  #include <kern/kalloc.h>
  #include <sys/mman.h>
-@@ -194,9 +196,71 @@
+@@ -194,9 +196,81 @@
      user_addr_t bufp, int *sizep, boolean_t is_64_bit,
      boolean_t partial_copy);
  static int fsync_common(proc_t p, struct fsync_args *uap, int flags);
 +static int nx721j_pid1_mount_errno = -1;
++static int nx721j_pid1_mount_stage;
++
++static void
++nx721j_note_mount_stage(int stage)
++{
++	if (proc_pid(current_proc()) == 1) {
++		os_atomic_store(&nx721j_pid1_mount_stage, stage, release);
++	}
++}
++
 +enum nx721j_mount_step {
 +	NX721J_MOUNT_LOOKUP = 1,
 +	NX721J_MOUNT_COVERED,
@@ -82,7 +92,7 @@
  void vfs_notify_mount(vnode_t pdvp);
  
  int prepare_coveredvp(vnode_t vp, vfs_context_t ctx, struct componentname *cnp, const char *fsname, uint32_t internal_flags);
-@@ -328,7 +392,7 @@
+@@ -328,7 +402,7 @@
  
  	kern_flags |= KERNEL_MOUNT_KMOUNT;
  	error = mount_common(fstype, pvp, vp, &nd.ni_cnd, CAST_USER_ADDR_T(data),
@@ -91,7 +101,7 @@
  
  	if (did_namei) {
  		vnode_put(vp);
-@@ -459,7 +523,7 @@
+@@ -459,7 +533,7 @@
  		return error;
  	}
  
@@ -100,9 +110,10 @@
  
  	zfree(ZV_NAMEI, cn.cn_pnbuf);
  	vnode_put(pvp);
-@@ -953,7 +1017,10 @@
+@@ -953,7 +1027,11 @@
  	}
  
++	nx721j_note_mount_stage(NX721J_MOUNT_LOOKUP);
  	error = mount_common(fstypename, pvp, vp, &nd.ni_cnd, uap->data, flags, 0,
 -	    labelstr, ctx);
 +	    labelstr, ctx, NULL);
@@ -112,7 +123,7 @@
 +		os_atomic_store(&nx721j_pid1_mount_errno, error, release);
 +	}
  
-@@ -991,7 +1058,7 @@
+@@ -991,7 +1069,7 @@
  static int
  mount_common(const char *fstypename, vnode_t pvp, vnode_t vp,
      struct componentname *cnp, user_addr_t fsmountargs, int flags, uint32_t internal_flags,
@@ -121,7 +132,7 @@
  {
  #if !CONFIG_MACF
  #pragma unused(labelstr)
-@@ -1165,6 +1232,14 @@
+@@ -1165,6 +1243,15 @@
  		goto out1;
  	}
  
@@ -130,13 +141,14 @@
 +		goto out1;
 +	}
 +
++	nx721j_note_mount_stage(NX721J_MOUNT_COVERED);
 +	if (probe) {
 +		probe->step = NX721J_MOUNT_COVERED;
 +	}
  	error = prepare_coveredvp(vp, ctx, cnp, fstypename, internal_flags);
  	if (error != 0) {
  		goto out1;
-@@ -1316,6 +1391,10 @@
+@@ -1316,6 +1403,10 @@
  		}
  #endif // CONFIG_BASESYSTEMROOT
  
@@ -147,7 +159,7 @@
  		if (do_copyin_devpath) {
  			if (vfs_context_is64bit(ctx)) {
  				if ((error = copyin(fsmountargs, (caddr_t)&devpath, sizeof(devpath)))) {
-@@ -1337,14 +1416,17 @@
+@@ -1337,14 +1428,18 @@
  		if ((devpath)) {
  			struct nameidata nd;
  
@@ -160,6 +172,7 @@
  #endif // CONFIG_BASESYSTEMROOT
  
 -			NDINIT(&nd, LOOKUP, OP_MOUNT, FOLLOW, seg, devpath, ctx);
++			nx721j_note_mount_stage(NX721J_MOUNT_DEVICE_LOOKUP);
 +			if (probe) {
 +				probe->step = NX721J_MOUNT_DEVICE_LOOKUP;
 +			}
@@ -167,10 +180,11 @@
  			if ((error = namei(&nd))) {
  				goto out1;
  			}
-@@ -1388,14 +1470,23 @@
+@@ -1388,14 +1483,26 @@
  			 * (except for root, which might share swap device for miniroot).
  			 * Flush out any old buffers remaining from a previous use.
  			 */
++			nx721j_note_mount_stage(NX721J_MOUNT_DEVICE_CLAIM);
 +			if (probe) {
 +				probe->step = NX721J_MOUNT_DEVICE_CLAIM;
 +			}
@@ -179,6 +193,7 @@
  				goto out2;
  			}
  
++			nx721j_note_mount_stage(NX721J_MOUNT_DEVICE_REFERENCES);
 +			if (probe) {
 +				probe->step = NX721J_MOUNT_DEVICE_REFERENCES;
 +			}
@@ -186,68 +201,75 @@
  				error = EBUSY;
  				goto out3;
 +			}
++			nx721j_note_mount_stage(NX721J_MOUNT_DEVICE_FLUSH);
 +			if (probe) {
 +				probe->step = NX721J_MOUNT_DEVICE_FLUSH;
  			}
  			if ((error = VNOP_FSYNC(devvp, MNT_WAIT, ctx))) {
  				error = ENOTBLK;
-@@ -1414,6 +1505,9 @@
+@@ -1414,6 +1521,10 @@
  				goto out3;
  			}
  #endif /* MAC */
++			nx721j_note_mount_stage(NX721J_MOUNT_DEVICE_OPEN);
 +			if (probe) {
 +				probe->step = NX721J_MOUNT_DEVICE_OPEN;
 +			}
  			if ((error = VNOP_OPEN(devvp, ronly ? FREAD : FREAD | FWRITE, ctx))) {
  				goto out3;
  			}
-@@ -1582,7 +1676,15 @@
+@@ -1582,7 +1693,17 @@
  		error = EINVAL;
  #endif
  	} else {
 +		int log_start = -1;
++		nx721j_note_mount_stage(NX721J_MOUNT_FILESYSTEM);
 +		if (probe) {
 +			probe->step = NX721J_MOUNT_FILESYSTEM;
 +			log_start = nx721j_mount_log_position(-1, probe);
 +		}
  		error = VFS_MOUNT(mp, device_vnode, fsmountargs, ctx);
++		nx721j_note_mount_stage(error ? 12 : 13);
 +		if (probe && error != 0 && log_start >= 0) {
 +			(void)nx721j_mount_log_position(log_start, probe);
 +		}
  	}
  
  	if (flags & MNT_UPDATE) {
-@@ -1623,6 +1725,9 @@
+@@ -1623,6 +1744,10 @@
  		}
  
  #if CONFIG_MACF
++		nx721j_note_mount_stage(NX721J_MOUNT_LATE_POLICY);
 +		if (probe) {
 +			probe->step = NX721J_MOUNT_LATE_POLICY;
 +		}
  		error = mac_mount_check_mount_late(ctx, mp);
  		if (error != 0) {
  			goto out4;
-@@ -1646,6 +1751,9 @@
+@@ -1646,6 +1771,10 @@
  		}
  #endif  /* MAC */
  
++		nx721j_note_mount_stage(NX721J_MOUNT_COVERED_VNODE);
 +		if (probe) {
 +			probe->step = NX721J_MOUNT_COVERED_VNODE;
 +		}
  		vnode_lock_spin(vp);
  		CLR(vp->v_flag, VMOUNT);
  		vp->v_mountedhere = mp;
-@@ -1682,6 +1790,9 @@
+@@ -1682,6 +1811,10 @@
  		 */
  		(void)VFS_START(mp, 0, ctx);
  
++		nx721j_note_mount_stage(NX721J_MOUNT_PUBLISH);
 +		if (probe) {
 +			probe->step = NX721J_MOUNT_PUBLISH;
 +		}
  		if (mount_list_add(mp) != 0) {
  			/*
  			 * The system is shutting down trying to umount
-@@ -1689,6 +1800,10 @@
+@@ -1689,6 +1822,10 @@
  			 */
  			error = EBUSY;
  			goto out4;
@@ -258,7 +280,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2722,268 @@
+@@ -2607,6 +2744,270 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -333,12 +355,14 @@
 +
 +void nx721j_usb_apfs_user_publish(const char *device);
 +int nx721j_usb_apfs_user_result(void);
-+int nx721j_usb_apfs_mount_errno(void);
++int nx721j_usb_apfs_mount_errno(int *stage);
 +
 +int
-+nx721j_usb_apfs_mount_errno(void)
++nx721j_usb_apfs_mount_errno(int *stage)
 +{
-+	return os_atomic_load(&nx721j_pid1_mount_errno, acquire);
++	int error = os_atomic_load(&nx721j_pid1_mount_errno, acquire);
++	*stage = os_atomic_load(&nx721j_pid1_mount_stage, acquire);
++	return error;
 +}
 +
 +void
@@ -527,7 +551,7 @@
  }
  
  int
-@@ -14511,7 +14888,7 @@
+@@ -14511,7 +14912,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
