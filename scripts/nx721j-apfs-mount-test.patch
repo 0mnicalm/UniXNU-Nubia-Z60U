@@ -804,3 +804,39 @@
  }
  
  IOService *
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -464,6 +464,15 @@
+ 	return is_ramdisk;
+ }
+ 
++static unsigned nx721j_root_phase;
++unsigned nx721j_usb_root_phase(void);
++
++unsigned
++nx721j_usb_root_phase(void)
++{
++	return __atomic_load_n(&nx721j_root_phase, __ATOMIC_ACQUIRE);
++}
++
+ /*
+  * This function is called very early on in the Mach startup, from the
+  * function start_kernel_threads() in osfmk/kern/startup.c.  It's called
+@@ -908,6 +917,7 @@
+ 		printf("cannot mount root, errno = %d\n", err);
+ 	}
+ 
++	__atomic_store_n(&nx721j_root_phase, 4U, __ATOMIC_RELEASE);
+ 	IOSecureBSDRoot(rootdevice);
+ 
+ 	mountlist.tqh_first->mnt_flag |= MNT_ROOTFS;
+@@ -1129,7 +1139,9 @@
+ 	u_int32_t       flags;
+ 	kern_return_t   err;
+ 
++	__atomic_store_n(&nx721j_root_phase, 1U, __ATOMIC_RELEASE);
+ 	err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);
++	__atomic_store_n(&nx721j_root_phase, err ? 2U : 3U, __ATOMIC_RELEASE);
+ 	if (err) {
+ 		printf("setconf: IOFindBSDRoot returned an error (%d);"
+ 		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */

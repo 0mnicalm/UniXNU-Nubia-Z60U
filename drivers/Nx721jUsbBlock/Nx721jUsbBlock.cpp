@@ -23,6 +23,7 @@ extern "C" uint32_t nx721j_apfs_match_trace();
 extern "C" void nx721j_usb_apfs_user_publish(const char *devicePath);
 extern "C" int nx721j_usb_apfs_user_result();
 extern "C" int nx721j_usb_apfs_mount_errno(int *stage);
+extern "C" unsigned nx721j_usb_root_phase();
 extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached);
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
@@ -93,6 +94,7 @@ enum MountStage : UInt32 {
   kMountUserspaceImage4,
   kMountUserspaceErrno,
   kMountUserspaceStage,
+  kMountRootTimeline,
 };
 
 #if defined(NX721J_NATIVE_AES_DELAYED)
@@ -565,8 +567,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
       block->getClassSize() != sizeof(Nx721jUsbBlock)) {
     return 51;
   }
+  const unsigned beforePublish = nx721j_usb_root_phase();
   auto *device = static_cast<Nx721jUsbBlock *>(
       nx721j_usb_publish_transport(IOService::getServiceRoot(), transport));
+  const unsigned afterPublish = nx721j_usb_root_phase();
   if (!device) {
     return 52;
   }
@@ -617,8 +621,20 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   };
 #endif
   char devicePath[64];
+  bool reportedVolume = false;
   for (unsigned elapsed = 0; elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
     const UInt64 topology = storageTopology(device, devicePath) | device->blockRequestTrace();
+    if (launchProbe && (!elapsed || (!reportedVolume && devicePath[0]))) {
+      char summary[144];
+      const int length = snprintf(summary, sizeof(summary),
+          "USB publish=%u->%u topology=%u volume=%s", beforePublish, afterPublish,
+          nx721j_usb_root_phase(), devicePath[0] ? devicePath : "pending");
+      if (length <= 0 || static_cast<size_t>(length) >= sizeof(summary) ||
+          !device->reportMountLog(*transport, kMountRootTimeline, summary, length)) {
+        break;
+      }
+      reportedVolume = devicePath[0] != 0;
+    }
     if (!device->reportProbeProgress(*transport, topology & ~reportedTopology)) {
       break;
     }
