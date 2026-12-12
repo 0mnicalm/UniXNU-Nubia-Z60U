@@ -691,7 +691,7 @@ index 808e034..10688d3 100644
  }
  
  struct IOServiceMatchContext {
-@@ -6675,6 +7064,128 @@ enum {
+@@ -6675,6 +7064,133 @@ enum {
  static uint64_t nx721j_aes_wait_tid;
  static uintptr_t nx721j_aes_wait_caller;
  static unsigned nx721j_aes_wait_phase;
@@ -711,6 +711,9 @@ index 808e034..10688d3 100644
 +	while (__atomic_exchange_n(&nx721j_diag_busy, 1U, __ATOMIC_ACQUIRE)) {
 +		IOSleep(1);
 +	}
++	if (!send) {
++		__atomic_store_n(&nx721j_aes_exception_tid, 0, __ATOMIC_RELEASE);
++	}
 +	nx721j_diag_send = send;
 +	nx721j_diag_context = context;
 +	__atomic_store_n(&nx721j_diag_busy, 0U, __ATOMIC_RELEASE);
@@ -720,14 +723,16 @@ index 808e034..10688d3 100644
 +nx721j_diag_emit(unsigned kind, uint32_t code, uintptr_t pc, uintptr_t lr, uintptr_t far)
 +{
 +	const uint64_t target = __atomic_load_n(&nx721j_aes_exception_tid, __ATOMIC_ACQUIRE);
-+	if (!target || target != thread_tid(current_thread()) ||
++	// A panic on a different thread can stop the waiter and the USB worker.
++	const uint64_t sender = target ? thread_tid(current_thread()) : 0;
++	if (!sender || (kind != 3 && target != sender) ||
 +	    __atomic_exchange_n(&nx721j_diag_busy, 1U, __ATOMIC_ACQUIRE)) {
 +		return;
 +	}
 +	if (nx721j_diag_send) {
 +		// Private 60-byte callback request. Firmware pads to one 64-byte IN packet.
 +		const uint32_t data[15] = { 0x3144584eU, kind, code,
-+		    (uint32_t)target, (uint32_t)(target >> 32),
++		    (uint32_t)sender, (uint32_t)(sender >> 32),
 +		    (uint32_t)pc, (uint32_t)(pc >> 32), (uint32_t)lr, (uint32_t)(lr >> 32),
 +		    (uint32_t)far, (uint32_t)(far >> 32) };
 +		nx721j_diag_send(nx721j_diag_context, data, sizeof(data));
@@ -820,7 +825,7 @@ index 808e034..10688d3 100644
  
  static int
  nx721j_matched_service(const char *name)
-@@ -6728,6 +7239,15 @@ IOService::waitForMatchingService( OSDictionary * matching,
+@@ -6728,6 +7244,16 @@ IOService::waitForMatchingService( OSDictionary * matching,
  	if (record) {
  		os_atomic_store(&nx721j_aes_wait_phase,
  		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
@@ -831,7 +836,8 @@ index 808e034..10688d3 100644
 +			IOSleep(8000);
 +			nx721j_native_aes_registration_pause(34);
 +			__atomic_store_n(&nx721j_aes_exception_tid, thread_tid(current_thread()), __ATOMIC_RELEASE);
-+			nx721j_diag_emit(4, 0, nx721j_aes_wait_caller, 0, 0);
++			nx721j_diag_emit(4, 1, nx721j_aes_wait_caller, 0, 0);
++			nx721j_diag_emit(4, 2, nx721j_aes_wait_caller, 0, 0);
 +		}
  	}
  	return result;
