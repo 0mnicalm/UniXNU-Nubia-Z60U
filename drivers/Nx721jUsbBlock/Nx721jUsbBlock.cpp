@@ -588,6 +588,15 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   const auto reportAes = [&](const char *message) {
     return device->reportMountLog(*transport, kMountUserspaceImage4, message, __builtin_strlen(message));
   };
+  const auto reportPid1 = [&](const char *stage) {
+    int access = 0;
+    int main = 0;
+    const int exec = nx721j_usb_apfs_user_progress(&access, &main);
+    return reportAes(stage) &&
+           device->reportMountResult(*transport, kMountUserspaceExec, exec) &&
+           device->reportMountResult(*transport, kMountUserspaceMain, main) &&
+           device->reportMountResult(*transport, kMountUserspaceDeviceAccess, access);
+  };
 #endif
   char devicePath[64];
   for (unsigned elapsed = 0; elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
@@ -848,7 +857,6 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 }
                 IOSleep(100);
               }
-              nx721j_diag_bind(nullptr, nullptr);
               if (!heartbeatOk) {
                 break;
               }
@@ -868,7 +876,17 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
       }
       reportedUserspaceReady = true;
       if (launchProbe) {
+#if defined(NX721J_NATIVE_AES_DELAYED)
+        if (!reportPid1("PID 1 before APFS device publication")) {
+          break;
+        }
+#endif
         nx721j_usb_apfs_user_publish(devicePath);
+#if defined(NX721J_NATIVE_AES_DELAYED)
+        if (!reportPid1("PID 1 after APFS device publication")) {
+          break;
+        }
+#endif
       }
     }
     if (launchProbe && userspaceResult < 0) {
@@ -899,6 +917,12 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         break;
       }
     }
+#if defined(NX721J_NATIVE_AES_DELAYED)
+    if (launchProbe && reportedUserspaceReady && userspaceResult < 0 &&
+        !reportPid1("PID 1 awaiting APFS mount result")) {
+      break;
+    }
+#endif
     IOSleep(probeIntervalSeconds * 1000);
   }
   if (launchProbe && userspaceResult < 0) {
@@ -928,6 +952,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
       }
     }
   }
+#if defined(NX721J_NATIVE_AES_DELAYED)
+  if (aesMatchingStarted) {
+    nx721j_diag_bind(nullptr, nullptr);
+  }
+#endif
   device->quiesce();
   const bool read = device->observedRead();
   const bool terminationRequested = device->terminate();
