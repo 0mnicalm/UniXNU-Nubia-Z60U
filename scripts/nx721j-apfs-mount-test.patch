@@ -806,12 +806,16 @@
  IOService *
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -464,6 +464,15 @@
+@@ -464,6 +464,49 @@
  	return is_ramdisk;
  }
  
 +static unsigned nx721j_root_phase;
++static unsigned nx721j_volume_seen;
++static unsigned nx721j_wait_result;
 +unsigned nx721j_usb_root_phase(void);
++unsigned nx721j_usb_root_wait_result(void);
++void nx721j_usb_volume_seen(void);
 +
 +unsigned
 +nx721j_usb_root_phase(void)
@@ -819,10 +823,40 @@
 +	return __atomic_load_n(&nx721j_root_phase, __ATOMIC_ACQUIRE);
 +}
 +
++unsigned
++nx721j_usb_root_wait_result(void)
++{
++	return __atomic_load_n(&nx721j_wait_result, __ATOMIC_ACQUIRE);
++}
++
++void
++nx721j_usb_volume_seen(void)
++{
++	__atomic_store_n(&nx721j_volume_seen, 1U, __ATOMIC_RELEASE);
++}
++
++static void
++nx721j_observe_before_root(void)
++{
++	int enabled = 0;
++	if (nx721j_usb_root_phase() || !PE_parse_boot_argn("nx721j-root-watch", &enabled, sizeof(enabled)) || enabled != 1) {
++		return;
++	}
++	__atomic_store_n(&nx721j_root_phase, 5U, __ATOMIC_RELEASE);
++	for (unsigned i = 0; i < 300; ++i) {
++		if (__atomic_load_n(&nx721j_volume_seen, __ATOMIC_ACQUIRE)) {
++			__atomic_store_n(&nx721j_wait_result, 1U, __ATOMIC_RELEASE);
++			return;
++		}
++		IOSleep(50);
++	}
++	__atomic_store_n(&nx721j_wait_result, 2U, __ATOMIC_RELEASE);
++}
++
  /*
   * This function is called very early on in the Mach startup, from the
   * function start_kernel_threads() in osfmk/kern/startup.c.  It's called
-@@ -908,6 +917,7 @@
+@@ -908,6 +951,7 @@
  		printf("cannot mount root, errno = %d\n", err);
  	}
  
@@ -830,10 +864,11 @@
  	IOSecureBSDRoot(rootdevice);
  
  	mountlist.tqh_first->mnt_flag |= MNT_ROOTFS;
-@@ -1129,7 +1139,9 @@
+@@ -1129,7 +1173,10 @@
  	u_int32_t       flags;
  	kern_return_t   err;
  
++	nx721j_observe_before_root();
 +	__atomic_store_n(&nx721j_root_phase, 1U, __ATOMIC_RELEASE);
  	err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);
 +	__atomic_store_n(&nx721j_root_phase, err ? 2U : 3U, __ATOMIC_RELEASE);

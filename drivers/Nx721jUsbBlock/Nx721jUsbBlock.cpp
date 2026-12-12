@@ -24,6 +24,8 @@ extern "C" void nx721j_usb_apfs_user_publish(const char *devicePath);
 extern "C" int nx721j_usb_apfs_user_result();
 extern "C" int nx721j_usb_apfs_mount_errno(int *stage);
 extern "C" unsigned nx721j_usb_root_phase();
+extern "C" unsigned nx721j_usb_root_wait_result();
+extern "C" void nx721j_usb_volume_seen();
 extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached);
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
@@ -252,6 +254,11 @@ UInt64 storageTopology(IOService *device, char (&devicePath)[64])
 
   // Do not hold the USB I/O lock across VFS operations.
   if (devicePath[0]) {
+    // IOKit can publish a BSD name before the root and devfs are usable.
+    nx721j_usb_volume_seen();
+    if (nx721j_usb_root_phase() != 4) {
+      return seen | nx721j_apfs_match_trace();
+    }
     auto ctx = vfs_context_current();
     vnode_t vnode = nullptr;
     if (vnode_lookup(devicePath, 0, &vnode, ctx) == 0) {
@@ -622,18 +629,21 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
 #endif
   char devicePath[64];
   bool reportedVolume = false;
+  unsigned reportedWait = 0;
   for (unsigned elapsed = 0; elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
     const UInt64 topology = storageTopology(device, devicePath) | device->blockRequestTrace();
-    if (launchProbe && (!elapsed || (!reportedVolume && devicePath[0]))) {
+    const unsigned waitResult = nx721j_usb_root_wait_result();
+    if (launchProbe && (!elapsed || (!reportedVolume && devicePath[0]) || reportedWait != waitResult)) {
       char summary[144];
       const int length = snprintf(summary, sizeof(summary),
-          "USB publish=%u->%u topology=%u volume=%s", beforePublish, afterPublish,
-          nx721j_usb_root_phase(), devicePath[0] ? devicePath : "pending");
+          "USB publish=%u->%u topology=%u wait=%u volume=%s", beforePublish, afterPublish,
+          nx721j_usb_root_phase(), waitResult, devicePath[0] ? devicePath : "pending");
       if (length <= 0 || static_cast<size_t>(length) >= sizeof(summary) ||
           !device->reportMountLog(*transport, kMountRootTimeline, summary, length)) {
         break;
       }
       reportedVolume = devicePath[0] != 0;
+      reportedWait = waitResult;
     }
     if (!device->reportProbeProgress(*transport, topology & ~reportedTopology)) {
       break;
