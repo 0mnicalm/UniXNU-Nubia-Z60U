@@ -207,7 +207,22 @@
  			}
  			if ((error = VNOP_FSYNC(devvp, MNT_WAIT, ctx))) {
  				error = ENOTBLK;
-@@ -1414,6 +1521,10 @@
+@@ -1402,18 +1509,25 @@
+ 				goto out3;
+ 			}
++			nx721j_note_mount_stage(14);
+ 			if ((error = buf_invalidateblks(devvp, BUF_WRITE_DATA, 0, 0))) {
+ 				goto out3;
+ 			}
+ 
+ 			ronly = (mp->mnt_flag & MNT_RDONLY) != 0;
++			nx721j_note_mount_stage(15);
+ #if CONFIG_MACF
++			nx721j_note_mount_stage(ronly ? 16 : 17);
+ 			error = mac_vnode_check_open(ctx,
+ 			    devvp,
+ 			    ronly ? FREAD : FREAD | FWRITE);
+ 			if (error) {
  				goto out3;
  			}
  #endif /* MAC */
@@ -218,7 +233,7 @@
  			if ((error = VNOP_OPEN(devvp, ronly ? FREAD : FREAD | FWRITE, ctx))) {
  				goto out3;
  			}
-@@ -1582,7 +1693,17 @@
+@@ -1582,7 +1696,17 @@
  		error = EINVAL;
  #endif
  	} else {
@@ -236,7 +251,7 @@
  	}
  
  	if (flags & MNT_UPDATE) {
-@@ -1623,6 +1744,10 @@
+@@ -1623,6 +1747,10 @@
  		}
  
  #if CONFIG_MACF
@@ -247,7 +262,7 @@
  		error = mac_mount_check_mount_late(ctx, mp);
  		if (error != 0) {
  			goto out4;
-@@ -1646,6 +1771,10 @@
+@@ -1646,6 +1774,10 @@
  		}
  #endif  /* MAC */
  
@@ -258,7 +273,7 @@
  		vnode_lock_spin(vp);
  		CLR(vp->v_flag, VMOUNT);
  		vp->v_mountedhere = mp;
-@@ -1682,6 +1811,10 @@
+@@ -1682,6 +1814,10 @@
  		 */
  		(void)VFS_START(mp, 0, ctx);
  
@@ -269,7 +284,7 @@
  		if (mount_list_add(mp) != 0) {
  			/*
  			 * The system is shutting down trying to umount
-@@ -1689,6 +1822,10 @@
+@@ -1689,6 +1825,10 @@
  			 */
  			error = EBUSY;
  			goto out4;
@@ -280,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2744,270 @@
+@@ -2607,6 +2747,270 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -551,7 +566,7 @@
  }
  
  int
-@@ -14511,7 +14912,7 @@
+@@ -14511,7 +14915,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
