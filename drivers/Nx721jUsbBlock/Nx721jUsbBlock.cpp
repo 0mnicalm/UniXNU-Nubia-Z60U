@@ -37,6 +37,7 @@ extern "C" const char *nx721j_resources_trace_candidate();
 extern "C" uint64_t nx721j_native_aes_registration_read();
 extern "C" unsigned nx721j_aes_wait_read(uint64_t *tid, uintptr_t *caller);
 extern "C" uint64_t nx721j_native_aes_call_read(unsigned method);
+extern "C" void nx721j_diag_bind(bool (*send)(void *, const void *, uint32_t), void *context);
 extern "C" int nx721j_aes_exception_read(unsigned kind, char *message, unsigned capacity);
 #endif
 
@@ -657,6 +658,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 __atomic_store_n(&aesMatchGate, kAesGateCancel, __ATOMIC_RELEASE);
                 break;
               }
+              nx721j_diag_bind(transport->send, transport->context);
               __atomic_store_n(&aesMatchGate, kAesGateRelease, __ATOMIC_RELEASE);
               static constexpr const char *registrationStages[] = {
                 "IOResources registerService not observed",
@@ -846,6 +848,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 }
                 IOSleep(100);
               }
+              nx721j_diag_bind(nullptr, nullptr);
               if (!heartbeatOk) {
                 break;
               }

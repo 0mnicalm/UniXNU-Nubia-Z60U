@@ -1,5 +1,5 @@
 diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
-index ad84125..a64faad 100644
+index 808e034..10688d3 100644
 --- a/iokit/Kernel/IOService.cpp
 +++ b/iokit/Kernel/IOService.cpp
 @@ -1028,9 +1028,135 @@ IOService::detach( IOService * provider )
@@ -691,12 +691,55 @@ index ad84125..a64faad 100644
  }
  
  struct IOServiceMatchContext {
-@@ -6675,6 +7064,83 @@ enum {
+@@ -6675,6 +7064,128 @@ enum {
  static uint64_t nx721j_aes_wait_tid;
  static uintptr_t nx721j_aes_wait_caller;
  static unsigned nx721j_aes_wait_phase;
 +static uint64_t nx721j_native_aes_call_state[2];
 +static uint64_t nx721j_aes_exception_tid;
++
++// One-way diagnostic only. Never wait for a lock in exception context.
++using Nx721jDiagnosticSend = bool (*)(void *, const void *, uint32_t);
++static Nx721jDiagnosticSend nx721j_diag_send;
++static void *nx721j_diag_context;
++static unsigned nx721j_diag_busy;
++
++extern "C" void
++nx721j_diag_bind(Nx721jDiagnosticSend send, void *context)
++{
++	// Called by the normal storage worker before matching and before detach.
++	while (__atomic_exchange_n(&nx721j_diag_busy, 1U, __ATOMIC_ACQUIRE)) {
++		IOSleep(1);
++	}
++	nx721j_diag_send = send;
++	nx721j_diag_context = context;
++	__atomic_store_n(&nx721j_diag_busy, 0U, __ATOMIC_RELEASE);
++}
++
++static void
++nx721j_diag_emit(unsigned kind, uint32_t code, uintptr_t pc, uintptr_t lr, uintptr_t far)
++{
++	const uint64_t target = __atomic_load_n(&nx721j_aes_exception_tid, __ATOMIC_ACQUIRE);
++	if (!target || target != thread_tid(current_thread()) ||
++	    __atomic_exchange_n(&nx721j_diag_busy, 1U, __ATOMIC_ACQUIRE)) {
++		return;
++	}
++	if (nx721j_diag_send) {
++		// Private 60-byte callback request. Firmware pads to one 64-byte IN packet.
++		const uint32_t data[15] = { 0x3144584eU, kind, code,
++		    (uint32_t)target, (uint32_t)(target >> 32),
++		    (uint32_t)pc, (uint32_t)(pc >> 32), (uint32_t)lr, (uint32_t)(lr >> 32),
++		    (uint32_t)far, (uint32_t)(far >> 32) };
++		nx721j_diag_send(nx721j_diag_context, data, sizeof(data));
++	}
++	__atomic_store_n(&nx721j_diag_busy, 0U, __ATOMIC_RELEASE);
++}
++
++extern "C" void
++nx721j_diag_panic(uintptr_t caller)
++{
++	nx721j_diag_emit(3, 0, caller, 0, 0);
++}
 +
 +struct nx721j_aes_exception_snapshot {
 +	unsigned state;
@@ -722,6 +765,7 @@ index ad84125..a64faad 100644
 +		snapshot.lr = lr;
 +		snapshot.far = far;
 +		__atomic_store_n(&snapshot.state, 2, __ATOMIC_RELEASE);
++		nx721j_diag_emit(kind, esr, pc, lr, far);
 +	}
 +}
 +
@@ -752,6 +796,7 @@ index ad84125..a64faad 100644
 +	if ((previous >> 32) < phase) {
 +		const uint64_t state = (static_cast<uint64_t>(phase) << 32) | static_cast<uint32_t>(status);
 +		__atomic_store_n(&nx721j_native_aes_call_state[method], state, __ATOMIC_RELEASE);
++		nx721j_diag_emit(5 + 2 * method + phase - 1, (uint32_t)status, 0, 0, 0);
 +		IOSleep(500);
 +	}
 +}
@@ -775,7 +820,7 @@ index ad84125..a64faad 100644
  
  static int
  nx721j_matched_service(const char *name)
-@@ -6728,6 +7194,14 @@ IOService::waitForMatchingService( OSDictionary * matching,
+@@ -6728,6 +7239,15 @@ IOService::waitForMatchingService( OSDictionary * matching,
  	if (record) {
  		os_atomic_store(&nx721j_aes_wait_phase,
  		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
@@ -786,6 +831,7 @@ index ad84125..a64faad 100644
 +			IOSleep(8000);
 +			nx721j_native_aes_registration_pause(34);
 +			__atomic_store_n(&nx721j_aes_exception_tid, thread_tid(current_thread()), __ATOMIC_RELEASE);
++			nx721j_diag_emit(4, 0, nx721j_aes_wait_caller, 0, 0);
 +		}
  	}
  	return result;
@@ -832,3 +878,16 @@ index ff5296d..3b6814b 100644
  	arm64_platform_error(state, esr, far, PLAT_ERR_SRC_ASYNC);
  #if MACH_ASSERT
  	if (preemption_level != sleh_get_preemption_level()) {
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index e9daeed..18c814e 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1133,6 +1133,8 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+     uint64_t panic_options_mask, void *panic_data_ptr, unsigned long panic_caller)
+ {
+ #pragma clang diagnostic pop
++	extern void nx721j_diag_panic(uintptr_t caller);
++	nx721j_diag_panic((uintptr_t)panic_caller);
+ 
+ #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
+ 	read_lbr();
