@@ -22,6 +22,7 @@
 extern "C" uint32_t nx721j_apfs_match_trace();
 extern "C" void nx721j_usb_apfs_user_publish(const char *devicePath);
 extern "C" int nx721j_usb_apfs_user_result();
+extern "C" int nx721j_usb_apfs_mount_errno();
 extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached);
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
@@ -90,6 +91,7 @@ enum MountStage : UInt32 {
   kMountUserspaceThreadSample,
   kMountUserspaceThreadStack,
   kMountUserspaceImage4,
+  kMountUserspaceErrno,
 };
 
 #if defined(NX721J_NATIVE_AES_DELAYED)
@@ -578,6 +580,17 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   const unsigned sessionSeconds = userspace ? userspaceProbeSeconds : probeSeconds;
   bool reportedUserspaceReady = false;
   int userspaceResult = -1;
+  const auto reportUserResult = [&](int result) {
+    if (result == 3) {
+      const int error = nx721j_usb_apfs_mount_errno();
+      // Send the mount diagnostic first, before PID 1 can exit during handoff.
+      if (!device->reportMountResult(*transport, kMountUserspaceErrno,
+                                     error < 0 ? 255 : (error > 253 ? 254 : error))) {
+        return false;
+      }
+    }
+    return device->reportMountResult(*transport, kMountUserspaceResult, result);
+  };
   bool mountAttempted = false;
   int mountError = 0;
   int readError = 0;
@@ -892,7 +905,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
     if (launchProbe && userspaceResult < 0) {
       userspaceResult = nx721j_usb_apfs_user_result();
       if (userspaceResult >= 0 &&
-          !device->reportMountResult(*transport, kMountUserspaceResult, userspaceResult)) {
+          !reportUserResult(userspaceResult)) {
         break;
       }
     }
@@ -928,7 +941,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   if (launchProbe && userspaceResult < 0) {
     // Include a result submitted during the final sleep before the deadline.
     userspaceResult = nx721j_usb_apfs_user_result();
-    if (device->reportMountResult(*transport, kMountUserspaceResult, userspaceResult) &&
+    if (reportUserResult(userspaceResult) &&
         userspaceResult < 0) {
       int deviceAccess = 0;
       int mainReached = 0;
