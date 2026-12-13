@@ -44,6 +44,12 @@ int main()
   get(a + 52); assert(last == 1);
   c = Cache{};
   c.data = store;
+  get(a + 100); assert(last == 1);
+  get(a + 101); assert(last == 8);
+  for (uint64_t block = a + 102; block <= a + 108; ++block) get(block);
+  get(a + 109); assert(last == 16);
+  c = Cache{};
+  c.data = store;
   unsigned input;
   while (scanf("%u", &input) == 1) get(input);
   printf("hits=%u misses=%u blocks=%u\n", c.hits, c.misses, c.fetched);

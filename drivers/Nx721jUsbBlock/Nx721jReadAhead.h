@@ -10,18 +10,22 @@ struct Nx721jReadAhead {
   static constexpr uint64_t imageBlocks = end + 5;
   static constexpr unsigned bytes = 4096;
   static constexpr unsigned slots = 16;
-  static constexpr unsigned window = 8;
+  static constexpr unsigned initialWindow = 8;
+  static constexpr unsigned sequentialWindow = 16;
+  static constexpr unsigned sequentialThreshold = 3;
   unsigned char *data = nullptr;
   uint64_t tags[slots] = {};
   uint64_t age[slots] = {};
   uint64_t tick = 0;
   uint64_t next = 0;
+  unsigned sequentialRun = 0;
   unsigned hits = 0, misses = 0, fetched = 0;
 
   void invalidate()
   {
     for (unsigned i = 0; i < slots; ++i) tags[i] = age[i] = 0;
     next = tick = 0;
+    sequentialRun = 0;
   }
 
   unsigned lookup(uint64_t block) const
@@ -39,9 +43,12 @@ struct Nx721jReadAhead {
   {
     if (!data || count != 1 || block < first || block >= end) {
       next = 0;
+      sequentialRun = 0;
       return read(block, count, staging);
     }
     const bool sequential = block == next;
+    sequentialRun = sequential ?
+        (sequentialRun < sequentialThreshold ? sequentialRun + 1 : sequentialThreshold) : 1;
     next = block + 1;
     const unsigned slot = lookup(block);
     if (slot != slots) {
@@ -51,6 +58,7 @@ struct Nx721jReadAhead {
       return 0;
     }
     ++misses;
+    const unsigned window = sequentialRun >= sequentialThreshold ? sequentialWindow : initialWindow;
     const unsigned n = !sequential ? 1U :
         (end - block < window ? static_cast<unsigned>(end - block) : window);
     const int result = read(block, n, staging);

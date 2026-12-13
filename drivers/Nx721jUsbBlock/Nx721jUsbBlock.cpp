@@ -332,7 +332,7 @@ class Nx721jUsbBlock : public IOBlockStorageDevice {
   void *staging = nullptr;
   Nx721jReadAhead cache;
   static_assert(stagingBytes == Nx721jReadAhead::slots * Nx721jReadAhead::bytes &&
-                Nx721jReadAhead::window <= maxBlocksPerRead, "USB read-ahead size");
+                Nx721jReadAhead::sequentialWindow <= maxBlocksPerRead, "USB read-ahead size");
   Nx721jUsbReadBlocks *readBlocks = nullptr;
   void *context = nullptr;
   UInt64 capacity = 0;
