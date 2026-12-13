@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,445 @@
+@@ -2607,6 +2747,528 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -582,10 +582,83 @@
 +}
 +
 +static int
-+nx721j_root_preflight(mount_t mp, int os_volume, char *log, int capacity)
++nx721j_cache_sample(mount_t mp, vnode_t root, vfs_context_t ctx, int *millis)
++{
++	static const uint8_t expected[2][SHA256_DIGEST_LENGTH] = {
++		{
++			0x04, 0xb1, 0x36, 0xf9, 0xf4, 0xba, 0x76, 0x7f,
++			0xb1, 0xf1, 0xfb, 0xc1, 0x07, 0xd5, 0x5e, 0x9b,
++			0x91, 0x5f, 0x9c, 0x2b, 0x8b, 0x11, 0xef, 0x5a,
++			0x75, 0x55, 0x98, 0xe8, 0x90, 0x22, 0x3f, 0x25,
++		},
++		{
++			0x58, 0x5d, 0xdc, 0xe3, 0x5b, 0x99, 0xf2, 0x10,
++			0x0e, 0x8d, 0x4e, 0x16, 0x14, 0xc8, 0x3e, 0xb5,
++			0x2e, 0x63, 0xc9, 0x26, 0x13, 0x9d, 0x9f, 0x87,
++			0x67, 0x11, 0xd3, 0x15, 0x28, 0x16, 0x08, 0x2c,
++		},
++	};
++	const char *path = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64.01";
++	vnode_t vp;
++	int error = vnode_lookupat(path, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT,
++	    &vp, ctx, root);
++	if (error) {
++		return error;
++	}
++	if (vnode_mount(vp) != mp || vnode_vtype(vp) != VREG || !vfs_isrdonly(mp)) {
++		vnode_put(vp);
++		return EINVAL;
++	}
++	error = vnode_authorize(vp, NULLVP, KAUTH_VNODE_READ_DATA, ctx);
++#if CONFIG_MACF
++	if (!error) {
++		error = mac_vnode_check_open(ctx, vp, FREAD);
++	}
++#endif
++	if (!error) {
++		enum { span = 8388608, max_chunk = 65536 };
++		char *buf = kalloc_data(max_chunk, Z_WAITOK);
++		if (!buf) {
++			vnode_put(vp);
++			return ENOMEM;
++		}
++		for (int part = 0; part < 2 && !error; ++part) {
++			int chunk = part ? max_chunk : 4096;
++			SHA256_CTX sha;
++			uint8_t digest[SHA256_DIGEST_LENGTH];
++			struct timeval start, end;
++			SHA256_Init(&sha);
++			microuptime(&start);
++			for (int pos = 0; pos < span; pos += chunk) {
++				int resid = chunk;
++				error = vn_rdwr(UIO_READ, vp, buf, chunk, part * span + pos,
++				    UIO_SYSSPACE, 0, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++				if (error || resid) {
++					error = error ? error : EIO;
++					break;
++				}
++				SHA256_Update(&sha, buf, chunk);
++			}
++			SHA256_Final(digest, &sha);
++			microuptime(&end);
++			millis[part] = (int)((end.tv_sec - start.tv_sec) * 1000 +
++			    (end.tv_usec - start.tv_usec) / 1000);
++			if (!error && memcmp(digest, expected[part], sizeof(digest))) {
++				error = EIO;
++			}
++		}
++		kfree_data(buf, max_chunk);
++	}
++	vnode_put(vp);
++	return error;
++}
++
++static int
++nx721j_root_preflight(mount_t mp, int os_volume, char *log, int capacity, int sample)
 +{
 +	vfs_context_t ctx = vfs_context_kernel();
 +	int auth = -1, dev = -1, developer = -1, var = -1, launchd = -1;
++	int cache = -1, millis[2] = { -1, -1 };
 +	unsigned before = 0, after = 0;
 +	int error = vfs_busy(mp, LK_NOWAIT);
 +	if (!error) {
@@ -606,6 +679,8 @@
 +					developer = nx721j_root_entry(mp, root, "Developer", 0, ctx);
 +					var = nx721j_root_entry(mp, root, "private/var", 0, ctx);
 +					launchd = nx721j_root_entry(mp, root, "sbin/launchd", 1, ctx);
++				} else if (sample && auth == 0) {
++					cache = nx721j_cache_sample(mp, root, ctx, millis);
 +				}
 +			}
 +			vnode_put(root);
@@ -614,6 +689,14 @@
 +	}
 +	int n = snprintf(log, capacity, "PREFLIGHT %s error=%d auth=%d flags=%08x/%08x dev=%d Developer=%d var=%d launchd=%d",
 +	    os_volume ? "OS" : "SystemOS", error, auth, before, after, dev, developer, var, launchd);
++	if (sample && !os_volume && n > 0 && n < capacity) {
++		int extra = snprintf(log + n, capacity - n, "\nCACHE error=%d ms4=%d ms64=%d",
++		    cache, millis[0], millis[1]);
++		if (extra < 0 || extra >= capacity - n) {
++			return 0;
++		}
++		n += extra;
++	}
 +	return n > 0 && n < capacity ? n : 0;
 +}
 +
@@ -718,7 +801,7 @@
 +
 +	*read_error = nx721j_read_system_version(probe.mount, ctx, os_volume);
 +	if (preflight && !*read_error) {
-+		*log_length = nx721j_root_preflight(probe.mount, os_volume, log, probe.log_capacity);
++		*log_length = nx721j_root_preflight(probe.mount, os_volume, log, probe.log_capacity, preflight == 3);
 +		if (preflight == 2 && os_volume && *log_length > 0) {
 +			int late = nx721j_late_dyld(probe.mount);
 +			int room = probe.log_capacity - *log_length;
@@ -741,7 +824,7 @@
  }
  
  int
-@@ -14511,7 +15090,7 @@
+@@ -14511,7 +15173,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
