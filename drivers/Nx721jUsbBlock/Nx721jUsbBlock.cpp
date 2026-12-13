@@ -677,11 +677,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   unsigned reportedWait = 0;
   int pairOption = 0;
   const bool pairOnly = userspace && !launchProbe &&
-      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption >= 1 && pairOption <= 3);
+      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption >= 1 && pairOption <= 4);
   PairSnapshot inventory = {};
   bool pairSeen = false;
   if (pairOnly) {
-    // Mode 1 remains inventory-only. Modes 2 and 3 reuse the empty md0 /mnt serially.
+    // Mode 1 remains inventory-only. Modes 2 through 4 reuse the empty md0 /mnt serially.
     unsigned lastCount = ~0U;
     for (unsigned poll = 0; poll < 400; ++poll) {
       PairSnapshot sample = {};
@@ -758,7 +758,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         if (!note(role ? "RO SystemOS begin" : "RO OS begin")) break;
         char log[mountLogCapacity], result[144];
         int length = sizeof(log), step = 0, check = -1, detach = -1;
-        const int err = nx721j_usb_apfs_readonly_check(path, role == 0, pairOption == 3, &step, &check, &detach, log, &length);
+        const int err = nx721j_usb_apfs_readonly_check(path, role == 0, pairOption - 2, &step, &check, &detach, log, &length);
         snprintf(result, sizeof(result), "RO %s %s mount=%d step=%d plist=%d unmount=%d",
                  role ? "SystemOS" : "OS", path, err, step, check, detach);
         const bool sent = note(result);

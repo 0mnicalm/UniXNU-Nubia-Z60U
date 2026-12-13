@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,402 @@
+@@ -2607,6 +2747,445 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -525,6 +525,13 @@
 +		0x31, 0x6a, 0xd4, 0x28, 0xc5, 0x75, 0xdc, 0x01,
 +		0xf0, 0x9b, 0x01, 0x8d, 0xbd, 0x5b, 0x6a, 0x25,
 +	};
++	static const uint8_t dyld_expected[SHA256_DIGEST_LENGTH] = {
++		0xf8, 0xdf, 0x3c, 0x58, 0xfa, 0xe6, 0xe4, 0x09,
++		0xdb, 0x74, 0x0d, 0xf2, 0x2c, 0x98, 0xaa, 0x69,
++		0x9a, 0xee, 0x11, 0x0b, 0x73, 0x52, 0x35, 0x41,
++		0xa6, 0x3f, 0x1b, 0xd5, 0xe2, 0x3c, 0xf7, 0x05,
++	};
++	const int dyld = executable && strcmp(path, "usr/lib/dyld") == 0;
 +	vnode_t vp;
 +	int error = vnode_lookupat(path, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT,
 +	    &vp, ctx, root);
@@ -541,7 +548,8 @@
 +		}
 +#endif
 +		if (!error) {
-+			enum { chunk = 16384, expected_size = 561856 };
++			enum { chunk = 16384 };
++			const int expected_size = dyld ? 937056 : 561856;
 +			char *buf = kalloc_data(chunk, Z_WAITOK);
 +			if (!buf) {
 +				vnode_put(vp);
@@ -564,7 +572,7 @@
 +			}
 +			SHA256_Final(digest, &sha);
 +			kfree_data(buf, chunk);
-+			if (!error && memcmp(digest, expected, sizeof(digest))) {
++			if (!error && memcmp(digest, dyld ? dyld_expected : expected, sizeof(digest))) {
 +				error = EIO;
 +			}
 +		}
@@ -607,6 +615,33 @@
 +	int n = snprintf(log, capacity, "PREFLIGHT %s error=%d auth=%d flags=%08x/%08x dev=%d Developer=%d var=%d launchd=%d",
 +	    os_volume ? "OS" : "SystemOS", error, auth, before, after, dev, developer, var, launchd);
 +	return n > 0 && n < capacity ? n : 0;
++}
++
++/* Keep the mount reference, but no busy lock, vnode or USB gate during idle. */
++static int
++nx721j_late_dyld(mount_t mp)
++{
++	struct timespec ts = { .tv_sec = 130, .tv_nsec = 0 };
++	int error = msleep(&ts, NULL, PVFS, "nx721j_idle", &ts);
++	if (error != EWOULDBLOCK) {
++		return error ? error : EINTR;
++	}
++	error = vfs_busy(mp, LK_NOWAIT);
++	if (!error) {
++		vnode_t root;
++		vfs_context_t ctx = vfs_context_kernel();
++		error = VFS_ROOT(mp, &root, ctx);
++		if (!error) {
++			if (!vfs_isrdonly(mp) || (vfs_flags(mp) & MNT_ROOTFS) || vnode_mount(root) != mp) {
++				error = EINVAL;
++			} else {
++				error = nx721j_root_entry(mp, root, "usr/lib/dyld", 1, ctx);
++			}
++			vnode_put(root);
++		}
++		vfs_unbusy(mp);
++	}
++	return error;
 +}
 +
 +/* 21H461 live volume payload. mount_common already obtains fspec from probe. */
@@ -684,6 +719,14 @@
 +	*read_error = nx721j_read_system_version(probe.mount, ctx, os_volume);
 +	if (preflight && !*read_error) {
 +		*log_length = nx721j_root_preflight(probe.mount, os_volume, log, probe.log_capacity);
++		if (preflight == 2 && os_volume && *log_length > 0) {
++			int late = nx721j_late_dyld(probe.mount);
++			int room = probe.log_capacity - *log_length;
++			int n = snprintf(log + *log_length, room, "\nLATE OS dyld=%d", late);
++			if (n > 0 && n < room) {
++				*log_length += n;
++			}
++		}
 +	}
 +#if CONFIG_MACF
 +	*unmount_error = mac_mount_check_umount(ctx, probe.mount);
@@ -698,7 +741,7 @@
  }
  
  int
-@@ -14511,7 +15047,7 @@
+@@ -14511,7 +15090,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
