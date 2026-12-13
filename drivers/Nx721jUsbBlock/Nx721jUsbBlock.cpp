@@ -758,7 +758,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         if (!note(role ? "RO SystemOS begin" : "RO OS begin")) break;
         char log[mountLogCapacity], result[144];
         int length = sizeof(log), step = 0, check = -1, detach = -1;
-        const int err = nx721j_usb_apfs_readonly_check(path, role == 0, pairOption - 2, &step, &check, &detach, log, &length);
+        const int level = pairOption == 4 ? 2 : (pairOption == 3 ? 1 : 0);
+        const int err = nx721j_usb_apfs_readonly_check(path, role == 0, level, &step, &check, &detach, log, &length);
         snprintf(result, sizeof(result), "RO %s %s mount=%d step=%d plist=%d unmount=%d",
                  role ? "SystemOS" : "OS", path, err, step, check, detach);
         const bool sent = note(result);
