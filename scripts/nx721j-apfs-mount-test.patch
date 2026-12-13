@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,270 @@
+@@ -2607,6 +2747,276 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -453,13 +453,19 @@
 +    0, 0, nx721j_probe_result_sysctl, "I", "NX721J read-only APFS diagnostic result");
 +
 +static int
-+nx721j_read_system_version(mount_t mp, vfs_context_t ctx)
++nx721j_read_system_version(mount_t mp, vfs_context_t ctx, int os_volume)
 +{
 +	static const uint8_t expected[SHA256_DIGEST_LENGTH] = {
 +		0xe5, 0xed, 0xe4, 0x60, 0xe1, 0xc3, 0xdc, 0x8d,
 +		0x43, 0x3f, 0xc1, 0x3d, 0x9c, 0xfc, 0x14, 0xaf,
 +		0x1e, 0xc5, 0x94, 0xe8, 0x9b, 0x5d, 0x47, 0x88,
 +		0x8a, 0x37, 0x00, 0x31, 0xcd, 0x58, 0x7e, 0x14,
++	};
++	static const uint8_t os_expected[SHA256_DIGEST_LENGTH] = {
++		0x15, 0x48, 0x96, 0xa8, 0x47, 0x2c, 0x28, 0xad,
++		0x36, 0x12, 0x74, 0xee, 0xa6, 0xcb, 0xf8, 0xc9,
++		0x79, 0xf6, 0xa9, 0xde, 0x24, 0x68, 0x43, 0xdb,
++		0x83, 0xb8, 0x72, 0x0e, 0x4b, 0x94, 0xbf, 0x4f,
 +	};
 +	char data[575];
 +	uint8_t digest[SHA256_DIGEST_LENGTH];
@@ -507,14 +513,14 @@
 +	SHA256_Init(&sha);
 +	SHA256_Update(&sha, data, sizeof(data) - 1);
 +	SHA256_Final(digest, &sha);
-+	return memcmp(digest, expected, sizeof(digest)) == 0 ? 0 : EIO;
++	return memcmp(digest, os_volume ? os_expected : expected, sizeof(digest)) == 0 ? 0 : EIO;
 +}
 +
-+int nx721j_usb_apfs_readonly_check(const char *device_path, int *mount_step, int *read_error,
++int nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int *mount_step, int *read_error,
 +    int *unmount_error, char *log, int *log_length);
 +
 +int
-+nx721j_usb_apfs_readonly_check(const char *device_path, int *mount_step, int *read_error,
++nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int *mount_step, int *read_error,
 +    int *unmount_error, char *log, int *log_length)
 +{
 +	struct nameidata nd;
@@ -552,7 +558,7 @@
 +		return error;
 +	}
 +
-+	*read_error = nx721j_read_system_version(probe.mount, ctx);
++	*read_error = nx721j_read_system_version(probe.mount, ctx, os_volume);
 +#if CONFIG_MACF
 +	*unmount_error = mac_mount_check_umount(ctx, probe.mount);
 +	if (*unmount_error != 0) {
@@ -566,7 +572,7 @@
  }
  
  int
-@@ -14511,7 +14915,7 @@
+@@ -14511,7 +14921,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),

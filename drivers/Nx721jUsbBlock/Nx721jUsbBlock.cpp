@@ -30,7 +30,7 @@ extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
 extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
-extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int *mountStep,
+extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
 #if defined(NX721J_NATIVE_AES_DELAYED)
@@ -677,10 +677,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   unsigned reportedWait = 0;
   int pairOption = 0;
   const bool pairOnly = userspace && !launchProbe &&
-      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && pairOption == 1;
+      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption == 1 || pairOption == 2);
   bool pairSeen = false;
   if (pairOnly) {
-    // No mount or PID 1 request. Use the usual teardown on every exit.
+    // Mode 1 remains inventory-only. Mode 2 reuses the empty md0 /mnt serially.
+    PairSnapshot inventory = {};
     unsigned lastCount = ~0U;
     for (unsigned poll = 0; poll < 400; ++poll) {
       PairSnapshot sample = {};
@@ -697,6 +698,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         lastCount = sample.count;
         if (sample.count >= 2) {
           if (sample.count == 2) {
+            inventory = sample;
             pairSeen = true;
             nx721j_usb_volume_seen();
           }
@@ -704,6 +706,70 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         }
       }
       IOSleep(100);
+    }
+  }
+  if (pairOnly && pairOption == 2 && pairSeen) {
+    pairSeen = false;
+    const char *ids[] = {"04769D26-2CA0-4825-B443-E2E5F88300F2",
+                         "8846FE78-2910-4297-AF97-D59BB6F8FC16"};
+    const auto same = [](const char *a, const char *b) {
+      while (*a && *a == *b) { ++a; ++b; }
+      return *a == *b;
+    };
+    const auto matches = [&](const PairSnapshot &snap, unsigned i, unsigned role) {
+      return same(snap.uuids[i], ids[role]);
+    };
+    const unsigned os = matches(inventory, 0, 0) ? 0 : 1;
+    const auto note = [&](const char *text) {
+      return device->reportMountLog(*transport, kMountRootTimeline, text, __builtin_strlen(text));
+    };
+    if (!matches(inventory, os, 0) || !matches(inventory, 1 - os, 1)) {
+      note("RO UUID mismatch");
+    } else {
+      unsigned verified = 0;
+      for (unsigned role = 0; role < 2; ++role) {
+        const unsigned index = role ? 1 - os : os;
+        char path[64];
+        snprintf(path, sizeof(path), "/dev/%s", inventory.names[index]);
+        bool ready = false;
+        for (unsigned poll = 0; poll < 600; ++poll) {
+          if ((storageTopology(device, devicePath) & mountPrerequisites) == mountPrerequisites) {
+            PairSnapshot current = {};
+            if (readPairSnapshot(device, current) && current.count == 2) {
+              for (unsigned i = 0; i < 2; ++i) {
+                if (matches(current, i, role) &&
+                    same(current.names[i], inventory.names[index])) {
+                  vnode_t node = nullptr;
+                  if (!vnode_lookup(path, VNODE_LOOKUP_NOFOLLOW, &node, vfs_context_current())) {
+                    ready = vnode_vtype(node) == VBLK;
+                    vnode_put(node);
+                  }
+                }
+              }
+            }
+          }
+          if (ready) break;
+          IOSleep(100);
+        }
+        if (!ready) {
+          note("RO devfs or mountpoint unavailable");
+          break;
+        }
+        if (!note(role ? "RO SystemOS begin" : "RO OS begin")) break;
+        char log[mountLogCapacity], result[144];
+        int length = sizeof(log), step = 0, check = -1, detach = -1;
+        const int err = nx721j_usb_apfs_readonly_check(path, role == 0, &step, &check, &detach, log, &length);
+        snprintf(result, sizeof(result), "RO %s %s mount=%d step=%d plist=%d unmount=%d",
+                 role ? "SystemOS" : "OS", path, err, step, check, detach);
+        const bool sent = note(result);
+        if (!err && detach) {
+          // Never tear down a disk under a live mount. Keep serving until reboot.
+          for (;;) IOSleep(1000);
+        }
+        if (!sent || (length && !device->reportMountLog(*transport, kMountLogLength, log, length))) break;
+        if (!err && !check) ++verified;
+      }
+      pairSeen = verified == 2;
     }
   }
   for (unsigned elapsed = 0; !pairOnly && elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
@@ -1024,7 +1090,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
       int mountStep = 0;
       char mountLog[mountLogCapacity];
       int mountLogLength = sizeof(mountLog);
-      mountError = nx721j_usb_apfs_readonly_check(devicePath, &mountStep, &readError, &unmountError,
+      mountError = nx721j_usb_apfs_readonly_check(devicePath, 0, &mountStep, &readError, &unmountError,
                                                 mountLog, &mountLogLength);
       if (!device->reportMountResult(*transport, kMountVolume, mountError) ||
           (mountError &&
