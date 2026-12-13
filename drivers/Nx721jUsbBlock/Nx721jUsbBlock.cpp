@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "Nx721jUsbBlock.h"
 #include "Nx721jUsbBlockTransport.h"
+#include "Nx721jReadAhead.h"
 
 #include <IOKit/IOCatalogue.h>
 #include <IOKit/IOLib.h>
@@ -329,6 +330,9 @@ class Nx721jUsbBlock : public IOBlockStorageDevice {
 
   IOLock *gate = nullptr;
   void *staging = nullptr;
+  Nx721jReadAhead cache;
+  static_assert(stagingBytes == Nx721jReadAhead::slots * Nx721jReadAhead::bytes &&
+                Nx721jReadAhead::window <= maxBlocksPerRead, "USB read-ahead size");
   Nx721jUsbReadBlocks *readBlocks = nullptr;
   void *context = nullptr;
   UInt64 capacity = 0;
@@ -345,6 +349,7 @@ class Nx721jUsbBlock : public IOBlockStorageDevice {
   // The caller holds gate and can retire the context after releasing it.
   void clearTransport()
   {
+    cache.invalidate();
     mediaChanged |= online;
     online = false;
     readBlocks = nullptr;
@@ -362,6 +367,12 @@ public:
     if (!gate || !staging) {
       return false;
     }
+    int enabled = 0;
+    if (blocks == Nx721jReadAhead::imageBlocks &&
+        PE_parse_boot_argn("nx721j-readahead", &enabled, sizeof(enabled)) && enabled == 1) {
+      cache.data = static_cast<unsigned char *>(IOMalloc(stagingBytes));
+      if (!cache.data) return false;
+    }
     capacity = blocks;
     readBlocks = reader;
     context = readerContext;
@@ -378,6 +389,18 @@ public:
     IOLockUnlock(gate);
     registerService();
     return true;
+  }
+
+  void reportCache(Nx721jUsbBlockTransport &transport)
+  {
+    if (!cache.data) return;
+    char text[128];
+    IOLockLock(gate);
+    const int length = snprintf(text, sizeof(text), "READAHEAD hits=%u misses=%u blocks=%u",
+                                cache.hits, cache.misses, cache.fetched);
+    IOLockUnlock(gate);
+    if (length > 0 && static_cast<unsigned>(length) < sizeof(text))
+      reportMountLog(transport, kMountRootTimeline, text, length);
   }
 
   void quiesce()
@@ -457,6 +480,7 @@ public:
 
   void free() override
   {
+    if (cache.data) IOFree(cache.data, stagingBytes);
     if (staging) {
       IOFree(staging, stagingBytes);
     }
@@ -533,7 +557,10 @@ public:
       const UInt64 remaining = count - completedBlocks;
       const UInt32 burst = static_cast<UInt32>(remaining < maxBlocksPerRead ? remaining : maxBlocksPerRead);
       const IOByteCount length = burst * blockBytes;
-      result = readBlocks(context, block + completedBlocks, burst, staging);
+      result = cache.fetch(block + completedBlocks, burst, staging,
+          [this](uint64_t start, unsigned n, void *out) {
+            return readBlocks(context, start, n, out);
+          });
       if (result == kIOReturnNoDevice) {
         clearTransport();
       }
@@ -1144,6 +1171,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
     nx721j_diag_bind(nullptr, nullptr);
   }
 #endif
+  device->reportCache(*transport);
   device->quiesce();
   const bool read = device->observedRead();
   const bool terminationRequested = device->terminate();
