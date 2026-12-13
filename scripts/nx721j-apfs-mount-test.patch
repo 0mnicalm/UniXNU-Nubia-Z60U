@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,306 @@
+@@ -2607,6 +2747,402 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -516,6 +516,99 @@
 +	return memcmp(digest, os_volume ? os_expected : expected, sizeof(digest)) == 0 ? 0 : EIO;
 +}
 +
++static int
++nx721j_root_entry(mount_t mp, vnode_t root, const char *path, int executable, vfs_context_t ctx)
++{
++	static const uint8_t expected[SHA256_DIGEST_LENGTH] = {
++		0x8c, 0xec, 0x9a, 0x3c, 0x44, 0xa4, 0x43, 0xb0,
++		0x8e, 0x97, 0x7c, 0xcc, 0x5d, 0x57, 0x78, 0x50,
++		0x31, 0x6a, 0xd4, 0x28, 0xc5, 0x75, 0xdc, 0x01,
++		0xf0, 0x9b, 0x01, 0x8d, 0xbd, 0x5b, 0x6a, 0x25,
++	};
++	vnode_t vp;
++	int error = vnode_lookupat(path, VNODE_LOOKUP_NOFOLLOW | VNODE_LOOKUP_NOCROSSMOUNT,
++	    &vp, ctx, root);
++	if (error) {
++		return error;
++	}
++	if (vnode_mount(vp) != mp || vnode_vtype(vp) != (executable ? VREG : VDIR)) {
++		error = EINVAL;
++	} else if (executable) {
++		error = vnode_authorize(vp, NULLVP, KAUTH_VNODE_READ_DATA, ctx);
++#if CONFIG_MACF
++		if (!error) {
++			error = mac_vnode_check_open(ctx, vp, FREAD);
++		}
++#endif
++		if (!error) {
++			enum { chunk = 16384, expected_size = 561856 };
++			char *buf = kalloc_data(chunk, Z_WAITOK);
++			if (!buf) {
++				vnode_put(vp);
++				return ENOMEM;
++			}
++			SHA256_CTX sha;
++			uint8_t digest[SHA256_DIGEST_LENGTH];
++			SHA256_Init(&sha);
++			for (int off = 0; off <= expected_size; off += chunk) {
++				int left = expected_size - off;
++				int want = left < chunk ? left + 1 : chunk;
++				int resid = want;
++				error = vn_rdwr(UIO_READ, vp, buf, want, off, UIO_SYSSPACE, 0,
++				    vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++				if (error || resid != (left < chunk ? 1 : 0)) {
++					error = error ? error : EIO;
++					break;
++				}
++				SHA256_Update(&sha, buf, want - resid);
++			}
++			SHA256_Final(digest, &sha);
++			kfree_data(buf, chunk);
++			if (!error && memcmp(digest, expected, sizeof(digest))) {
++				error = EIO;
++			}
++		}
++	}
++	vnode_put(vp);
++	return error;
++}
++
++static int
++nx721j_root_preflight(mount_t mp, int os_volume, char *log, int capacity)
++{
++	vfs_context_t ctx = vfs_context_kernel();
++	int auth = -1, dev = -1, developer = -1, var = -1, launchd = -1;
++	unsigned before = 0, after = 0;
++	int error = vfs_busy(mp, LK_NOWAIT);
++	if (!error) {
++		vnode_t root;
++		error = VFS_ROOT(mp, &root, ctx);
++		if (!error) {
++			before = (unsigned)vfs_flags(mp);
++			if (vnode_mount(root) != mp || !vfs_isrdonly(mp) || (before & MNT_ROOTFS)) {
++				error = EINVAL;
++			} else {
++				auth = VNOP_IOCTL(root, FSIOC_KERNEL_ROOTAUTH, NULL, 0, ctx);
++				after = (unsigned)vfs_flags(mp);
++				/* File evidence is independent of the unmodified ioctl result. */
++				if (!vfs_isrdonly(mp) || (after & MNT_ROOTFS)) {
++					error = EINVAL;
++				} else if (os_volume) {
++					dev = nx721j_root_entry(mp, root, "dev", 0, ctx);
++					developer = nx721j_root_entry(mp, root, "Developer", 0, ctx);
++					var = nx721j_root_entry(mp, root, "private/var", 0, ctx);
++					launchd = nx721j_root_entry(mp, root, "sbin/launchd", 1, ctx);
++				}
++			}
++			vnode_put(root);
++		}
++		vfs_unbusy(mp);
++	}
++	int n = snprintf(log, capacity, "PREFLIGHT %s error=%d auth=%d flags=%08x/%08x dev=%d Developer=%d var=%d launchd=%d",
++	    os_volume ? "OS" : "SystemOS", error, auth, before, after, dev, developer, var, launchd);
++	return n > 0 && n < capacity ? n : 0;
++}
++
 +/* 21H461 live volume payload. mount_common already obtains fspec from probe. */
 +struct nx721j_live_args {
 +	uint32_t apfs_flags;
@@ -541,11 +634,11 @@
 +	};
 +}
 +
-+int nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int *mount_step, int *read_error,
++int nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int preflight, int *mount_step, int *read_error,
 +    int *unmount_error, char *log, int *log_length);
 +
 +int
-+nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int *mount_step, int *read_error,
++nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int preflight, int *mount_step, int *read_error,
 +    int *unmount_error, char *log, int *log_length)
 +{
 +	struct nameidata nd;
@@ -589,6 +682,9 @@
 +	}
 +
 +	*read_error = nx721j_read_system_version(probe.mount, ctx, os_volume);
++	if (preflight && !*read_error) {
++		*log_length = nx721j_root_preflight(probe.mount, os_volume, log, probe.log_capacity);
++	}
 +#if CONFIG_MACF
 +	*unmount_error = mac_mount_check_umount(ctx, probe.mount);
 +	if (*unmount_error != 0) {
@@ -602,7 +698,7 @@
  }
  
  int
-@@ -14511,7 +14951,7 @@
+@@ -14511,7 +15047,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),

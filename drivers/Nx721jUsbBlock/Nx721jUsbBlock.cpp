@@ -30,7 +30,7 @@ extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
 extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
-extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int *mountStep,
+extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int preflight, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
 #if defined(NX721J_NATIVE_AES_DELAYED)
@@ -677,11 +677,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   unsigned reportedWait = 0;
   int pairOption = 0;
   const bool pairOnly = userspace && !launchProbe &&
-      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption == 1 || pairOption == 2);
+      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption >= 1 && pairOption <= 3);
   PairSnapshot inventory = {};
   bool pairSeen = false;
   if (pairOnly) {
-    // Mode 1 remains inventory-only. Mode 2 reuses the empty md0 /mnt serially.
+    // Mode 1 remains inventory-only. Modes 2 and 3 reuse the empty md0 /mnt serially.
     unsigned lastCount = ~0U;
     for (unsigned poll = 0; poll < 400; ++poll) {
       PairSnapshot sample = {};
@@ -708,7 +708,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
       IOSleep(100);
     }
   }
-  if (pairOnly && pairOption == 2 && pairSeen) {
+  if (pairOnly && pairOption >= 2 && pairSeen) {
     pairSeen = false;
     const char *ids[] = {"04769D26-2CA0-4825-B443-E2E5F88300F2",
                          "8846FE78-2910-4297-AF97-D59BB6F8FC16"};
@@ -758,7 +758,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         if (!note(role ? "RO SystemOS begin" : "RO OS begin")) break;
         char log[mountLogCapacity], result[144];
         int length = sizeof(log), step = 0, check = -1, detach = -1;
-        const int err = nx721j_usb_apfs_readonly_check(path, role == 0, &step, &check, &detach, log, &length);
+        const int err = nx721j_usb_apfs_readonly_check(path, role == 0, pairOption == 3, &step, &check, &detach, log, &length);
         snprintf(result, sizeof(result), "RO %s %s mount=%d step=%d plist=%d unmount=%d",
                  role ? "SystemOS" : "OS", path, err, step, check, detach);
         const bool sent = note(result);
@@ -766,7 +766,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           // Never tear down a disk under a live mount. Keep serving until reboot.
           for (;;) IOSleep(1000);
         }
-        if (!sent || (length && !device->reportMountLog(*transport, kMountLogLength, log, length))) break;
+        if (!sent || (length && !device->reportMountLog(*transport, err ? kMountLogLength : kMountRootTimeline, log, length))) break;
         if (!err && !check) ++verified;
       }
       pairSeen = verified == 2;
@@ -1090,7 +1090,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
       int mountStep = 0;
       char mountLog[mountLogCapacity];
       int mountLogLength = sizeof(mountLog);
-      mountError = nx721j_usb_apfs_readonly_check(devicePath, 0, &mountStep, &readError, &unmountError,
+      mountError = nx721j_usb_apfs_readonly_check(devicePath, 0, 0, &mountStep, &readError, &unmountError,
                                                 mountLog, &mountLogLength);
       if (!device->reportMountResult(*transport, kMountVolume, mountError) ||
           (mountError &&
