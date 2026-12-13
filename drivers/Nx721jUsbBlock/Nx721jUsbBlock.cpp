@@ -678,10 +678,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   int pairOption = 0;
   const bool pairOnly = userspace && !launchProbe &&
       PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption == 1 || pairOption == 2);
+  PairSnapshot inventory = {};
   bool pairSeen = false;
   if (pairOnly) {
     // Mode 1 remains inventory-only. Mode 2 reuses the empty md0 /mnt serially.
-    PairSnapshot inventory = {};
     unsigned lastCount = ~0U;
     for (unsigned poll = 0; poll < 400; ++poll) {
       PairSnapshot sample = {};
@@ -721,7 +721,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
     };
     const unsigned os = matches(inventory, 0, 0) ? 0 : 1;
     const auto note = [&](const char *text) {
-      return device->reportMountLog(*transport, kMountRootTimeline, text, __builtin_strlen(text));
+      return device->reportMountLog(*transport, kMountRootTimeline, text, static_cast<int>(__builtin_strlen(text)));
     };
     if (!matches(inventory, os, 0) || !matches(inventory, 1 - os, 1)) {
       note("RO UUID mismatch");
