@@ -194,6 +194,51 @@ bool hasApfsPartitionPersonality(IOService *partition)
   return found;
 }
 
+// Inventory only. Never choose a root by enumeration order or by BSD name.
+struct PairSnapshot {
+  char names[2][32];
+  char uuids[2][48];
+  unsigned count;
+};
+
+bool readPairSnapshot(IOService *device, PairSnapshot &sample)
+{
+  auto entries = IORegistryIterator::iterateOver(device, gIOServicePlane, kIORegistryIterateRecursively);
+  if (!entries) {
+    return false;
+  }
+  while (auto *entry = entries->getNextObject()) {
+    if (!entry->metaCast("AppleAPFSVolume")) {
+      continue;
+    }
+    auto *property = entry->copyProperty("BSD Name");
+    auto *name = property ? OSDynamicCast(OSString, property) : nullptr;
+    if (name && name->getLength() && name->getLength() < sizeof(sample.names[0]) &&
+        (!sample.count || !name->isEqualTo(sample.names[0])) &&
+        (sample.count < 2 || !name->isEqualTo(sample.names[1]))) {
+      if (sample.count < 2) {
+        const unsigned i = sample.count;
+        snprintf(sample.names[i], sizeof(sample.names[i]), "%s", name->getCStringNoCopy());
+        auto *id = entry->copyProperty("UUID");
+        auto *uuid = id ? OSDynamicCast(OSString, id) : nullptr;
+        if (uuid && uuid->getLength() == 36) {
+          snprintf(sample.uuids[i], sizeof(sample.uuids[i]), "%s", uuid->getCStringNoCopy());
+        }
+        if (id) {
+          id->release();
+        }
+      }
+      ++sample.count;
+    }
+    if (property) {
+      property->release();
+    }
+  }
+  const bool valid = entries->isValid();
+  entries->release();
+  return valid;
+}
+
 UInt64 storageTopology(IOService *device, char (&devicePath)[64])
 {
   UInt64 seen = 0;
@@ -630,7 +675,38 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   char devicePath[64];
   bool reportedVolume = false;
   unsigned reportedWait = 0;
-  for (unsigned elapsed = 0; elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
+  int pairOption = 0;
+  const bool pairOnly = userspace && !launchProbe &&
+      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && pairOption == 1;
+  bool pairSeen = false;
+  if (pairOnly) {
+    // No mount or PID 1 request. Use the usual teardown on every exit.
+    unsigned lastCount = ~0U;
+    for (unsigned poll = 0; poll < 400; ++poll) {
+      PairSnapshot sample = {};
+      if (readPairSnapshot(device, sample) && (sample.count != lastCount || poll == 399)) {
+        char line[mountLogCapacity];
+        const int length = snprintf(line, sizeof(line),
+            "PAIR phase=%u wait=%u count=%u a=%s,%s b=%s,%s",
+            nx721j_usb_root_phase(), nx721j_usb_root_wait_result(), sample.count,
+            sample.names[0], sample.uuids[0], sample.names[1], sample.uuids[1]);
+        if (length <= 0 || length >= mountLogCapacity ||
+            !device->reportMountLog(*transport, kMountRootTimeline, line, length)) {
+          break;
+        }
+        lastCount = sample.count;
+        if (sample.count >= 2) {
+          if (sample.count == 2) {
+            pairSeen = true;
+            nx721j_usb_volume_seen();
+          }
+          break;
+        }
+      }
+      IOSleep(100);
+    }
+  }
+  for (unsigned elapsed = 0; !pairOnly && elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
     const UInt64 topology = storageTopology(device, devicePath) | device->blockRequestTrace();
     const unsigned waitResult = nx721j_usb_root_wait_result();
     if (launchProbe && (!elapsed || (!reportedVolume && devicePath[0]) || reportedWait != waitResult)) {
@@ -1018,6 +1094,9 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   }
   if (!read) {
     return 54;
+  }
+  if (pairOnly) {
+    return pairSeen ? (closed ? 0 : 55) : 58;
   }
   if (userspace ? !reportedUserspaceReady : (!mountAttempted || mountError || readError || unmountError)) {
     return 56;
