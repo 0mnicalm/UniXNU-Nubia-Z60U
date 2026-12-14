@@ -705,7 +705,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   unsigned reportedWait = 0;
   int pairOption = 0;
   const bool pairOnly = userspace && !launchProbe &&
-      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption >= 1 && pairOption <= 7);
+      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption >= 1 && pairOption <= 8);
   PairSnapshot inventory = {};
   bool pairSeen = false;
   if (pairOnly) {
@@ -803,7 +803,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         char outer[64], inner[64], summary[mountLogCapacity];
         snprintf(outer, sizeof(outer), "/dev/%s", inventory.names[os]);
         snprintf(inner, sizeof(inner), "/dev/%s", inventory.names[1 - os]);
-        const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary), pairOption == 7);
+        const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary), pairOption - 6);
         note(summary);
         if (mounted) {
           for (;;) IOSleep(1000);

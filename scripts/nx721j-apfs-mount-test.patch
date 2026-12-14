@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,602 @@
+@@ -2607,6 +2747,649 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -820,6 +820,38 @@
 +	return safedounmount(mp, 0, ctx);
 +}
 +
++static unsigned nx112_ready, nx112_gate, nx112_opens, nx112_main;
++static unsigned nx112_checks, nx112_maps;
++static int nx112_check_rc = -1, nx112_map_rc = -1;
++void nx112_before_init(void);
++void nx112_vm(int, int);
++void
++nx112_before_init(void)
++{
++	int mode = 0;
++	if (!PE_parse_boot_argn("nx721j-root-pair", &mode, sizeof(mode)) || mode != 8) {
++		return;
++	}
++	__atomic_store_n(&nx112_gate, 1, __ATOMIC_RELEASE);
++	for (int i = 0; i < 1500; i++) {
++		if (__atomic_load_n(&nx112_ready, __ATOMIC_ACQUIRE)) {
++			__atomic_store_n(&nx112_gate, 2, __ATOMIC_RELEASE);
++			return;
++		}
++		struct timespec ts = { .tv_sec = 0, .tv_nsec = 100000000 };
++		(void)msleep(&nx112_ready, NULL, PVFS, "nx112_init", &ts);
++	}
++	__atomic_store_n(&nx112_gate, 3, __ATOMIC_RELEASE);
++}
++
++void
++nx112_vm(int mapping, int rc)
++{
++	if (__atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE) == 2) {
++		__atomic_store_n(mapping ? &nx112_map_rc : &nx112_check_rc, rc, __ATOMIC_RELAXED);
++		__atomic_fetch_add(mapping ? &nx112_maps : &nx112_checks, 1, __ATOMIC_RELEASE);
++	}
++}
 +int nx721j_pair_check(const char *, const char *, char *, int, int);
 +int
 +nx721j_pair_check(const char *os, const char *sys, char *log, int capacity, int cryptex)
@@ -855,6 +887,11 @@
 +				if (!alias) { vnode_put(b); }
 +				if (!direct) { vnode_put(a); }
 +			}
++			if (cryptex == 2 && same == 1 && !dyld && !cache) {
++				__atomic_store_n(&nx112_ready, 1, __ATOMIC_RELEASE);
++				struct timespec ts = { .tv_sec = 40, .tv_nsec = 0 };
++				(void)msleep(&nx112_maps, NULL, PVFS, "nx112_watch", &ts);
++			}
 +			inner_close = nx721j_close_ro(inner, ctx);
 +		}
 +		if (!child && inner_close) {
@@ -865,6 +902,16 @@
 +	}
 +	snprintf(log, capacity, "PAIRED os=%d sys=%d step=%d dyld=%d cache=%d sysclose=%d osclose=%d direct=%d alias=%d same=%d",
 +	    err, child, step, dyld, cache, inner_close, outer_close, direct, alias, same);
++	if (cryptex == 2) {
++		int used = (int)strlen(log);
++		if (used < capacity) {
++			snprintf(log + used, capacity - used, "\nDYLD gate=%u opens=%u main=%u checks=%u checkrc=%d maps=%u maprc=%d",
++			    __atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_opens, __ATOMIC_ACQUIRE),
++			    __atomic_load_n(&nx112_main, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_checks, __ATOMIC_ACQUIRE),
++			    __atomic_load_n(&nx112_check_rc, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE),
++			    __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
++		}
++	}
 +	return (!err && outer_close) || (!child && inner_close);
 +}
 +
@@ -898,7 +945,26 @@
  }
  
  int
-@@ -14511,7 +15247,7 @@
+@@ -4836,6 +5619,18 @@
+ 	}
+ #endif /* CONFIG_SECLUDED_MEMORY */
+ 
++	if (__atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE) == 2 && proc_pid(p) == 1) {
++		const char *name = vnode_getname(vp);
++		if (name) {
++			if (!strncmp(name, "dyld_shared_cache_", sizeof("dyld_shared_cache_") - 1)) {
++				__atomic_fetch_add(&nx112_opens, 1, __ATOMIC_RELEASE);
++				if (!strcmp(name, "dyld_shared_cache_arm64")) {
++					__atomic_fetch_add(&nx112_main, 1, __ATOMIC_RELEASE);
++				}
++			}
++			vnode_putname(name);
++		}
++	}
+ 	vnode_put(vp);
+ 
+ 	/*
+@@ -14511,7 +15306,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
@@ -1196,7 +1262,16 @@
  	IOSecureBSDRoot(rootdevice);
  
  	mountlist.tqh_first->mnt_flag |= MNT_ROOTFS;
-@@ -1129,7 +1173,10 @@
+@@ -1096,6 +1140,8 @@
+ 
+ 	bsd_init_kprintf("bsd_do_post - done");
+ 
++	extern void nx112_before_init(void);
++	nx112_before_init();
+ 	load_init_program(p);
+ 	lock_trace = 1;
+ }
+@@ -1129,7 +1175,10 @@
  	u_int32_t       flags;
  	kern_return_t   err;
  
@@ -1207,3 +1282,63 @@
  	if (err) {
  		printf("setconf: IOFindBSDRoot returned an error (%d);"
  		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -2089,8 +2089,28 @@
+  * ENOMEM	shared region is empty
+  * EFAULT	bad address for "start_address"
+  */
++static int
++nx112_shared_region_check_np(
++	__unused struct proc                    *p,
++	struct shared_region_check_np_args      *uap,
++	__unused int                            *retvalp);
++
+ int
+ shared_region_check_np(
++	__unused struct proc                    *p,
++	struct shared_region_check_np_args      *uap,
++	__unused int                            *retvalp)
++{
++	extern void nx112_vm(int, int);
++	int rc = nx112_shared_region_check_np(p, uap, retvalp);
++	if (proc_pid(p) == 1) {
++		nx112_vm(0, rc);
++	}
++	return rc;
++}
++
++static int
++nx112_shared_region_check_np(
+ 	__unused struct proc                    *p,
+ 	struct shared_region_check_np_args      *uap,
+ 	__unused int                            *retvalp)
+@@ -2885,8 +2905,28 @@
+ #define SLIDE_AMOUNT_MASK ~SIXTEENK_PAGE_MASK
+ #endif
+ 
++static int
++nx112_shared_region_map_and_slide_2_np(
++	struct proc                                  *p,
++	struct shared_region_map_and_slide_2_np_args *uap,
++	__unused int                                 *retvalp);
++
+ int
+ shared_region_map_and_slide_2_np(
++	struct proc                                  *p,
++	struct shared_region_map_and_slide_2_np_args *uap,
++	__unused int                                 *retvalp)
++{
++	extern void nx112_vm(int, int);
++	int rc = nx112_shared_region_map_and_slide_2_np(p, uap, retvalp);
++	if (proc_pid(p) == 1) {
++		nx112_vm(1, rc);
++	}
++	return rc;
++}
++
++static int
++nx112_shared_region_map_and_slide_2_np(
+ 	struct proc                                  *p,
+ 	struct shared_region_map_and_slide_2_np_args *uap,
+ 	__unused int                                 *retvalp)
