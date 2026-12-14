@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,528 @@
+@@ -2607,6 +2747,591 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -752,12 +752,8 @@
 +	};
 +}
 +
-+int nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int preflight, int *mount_step, int *read_error,
-+    int *unmount_error, char *log, int *log_length);
-+
-+int
-+nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int preflight, int *mount_step, int *read_error,
-+    int *unmount_error, char *log, int *log_length)
++static int
++nx721j_open_ro(const char *device_path, mount_t parent, mount_t *out, int *mount_step, char *log, int *log_length)
 +{
 +	struct nameidata nd;
 +	vfs_context_t ctx = vfs_context_current();
@@ -779,11 +775,17 @@
 +		return EINVAL;
 +	}
 +
-+	NDINIT(&nd, LOOKUP, OP_MOUNT, NOFOLLOW | NOCROSSMOUNT | WANTPARENT,
-+	    UIO_SYSSPACE, CAST_USER_ADDR_T("/mnt"), ctx);
++	NDINIT(&nd, LOOKUP, OP_MOUNT, NOFOLLOW | WANTPARENT | (parent ? 0 : NOCROSSMOUNT),
++	    UIO_SYSSPACE, CAST_USER_ADDR_T((parent ? "/mnt/Developer" : "/mnt")), ctx);
 +	int error = namei(&nd);
 +	if (error != 0) {
 +		return error;
++	}
++	if (parent && (vnode_mount(nd.ni_vp) != parent || vnode_mount(nd.ni_dvp) != parent)) {
++		vnode_put(nd.ni_vp);
++		vnode_put(nd.ni_dvp);
++		nameidone(&nd);
++		return EXDEV;
 +	}
 +	error = mount_common("apfs", nd.ni_dvp, nd.ni_vp, &nd.ni_cnd, CAST_USER_ADDR_T(&live),
 +	    MNT_RDONLY | MNT_NODEV | MNT_NOSUID | MNT_NOEXEC | MNT_DONTBROWSE,
@@ -799,6 +801,75 @@
 +		return error;
 +	}
 +
++	*out = probe.mount;
++	return 0;
++}
++
++static int
++nx721j_close_ro(mount_t mp, vfs_context_t ctx)
++{
++#if CONFIG_MACF
++	int error = mac_mount_check_umount(ctx, mp);
++	if (error) {
++		mount_drop(mp, 0);
++		return error;
++	}
++#else
++	(void)ctx;
++#endif
++	return safedounmount(mp, 0, ctx);
++}
++
++int nx721j_pair_check(const char *, const char *, char *, int);
++int
++nx721j_pair_check(const char *os, const char *sys, char *log, int capacity)
++{
++	mount_t outer = NULL, inner = NULL;
++	vfs_context_t ctx = vfs_context_current();
++	int step = 0, len = capacity, child = -1, dyld = -1, cache = -1;
++	int inner_close = -1, outer_close = -1, times[2] = { -1, -1 };
++	int err = nx721j_open_ro(os, NULL, &outer, &step, log, &len);
++	if (!err) {
++		len = capacity;
++		child = nx721j_open_ro(sys, outer, &inner, &step, log, &len);
++		if (!child) {
++			vnode_t root;
++			dyld = VFS_ROOT(outer, &root, ctx);
++			if (!dyld) {
++				dyld = nx721j_root_entry(outer, root, "usr/lib/dyld", 1, ctx);
++				vnode_put(root);
++			}
++			cache = VFS_ROOT(inner, &root, ctx);
++			if (!cache) {
++				cache = nx721j_cache_sample(inner, root, ctx, times);
++				vnode_put(root);
++			}
++			inner_close = nx721j_close_ro(inner, ctx);
++		}
++		if (!child && inner_close) {
++			mount_drop(outer, 0);
++		} else {
++			outer_close = nx721j_close_ro(outer, ctx);
++		}
++	}
++	snprintf(log, capacity, "PAIRED os=%d sys=%d step=%d dyld=%d cache=%d sysclose=%d osclose=%d",
++	    err, child, step, dyld, cache, inner_close, outer_close);
++	return (!err && outer_close) || (!child && inner_close);
++}
++
++int nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int preflight, int *mount_step, int *read_error,
++    int *unmount_error, char *log, int *log_length);
++
++int
++nx721j_usb_apfs_readonly_check(const char *device_path, int os_volume, int preflight, int *mount_step, int *read_error,
++    int *unmount_error, char *log, int *log_length)
++{
++	vfs_context_t ctx = vfs_context_current();
++	struct nx721j_apfs_mount probe = { .log_capacity = *log_length };
++	int error = nx721j_open_ro(device_path, NULL, &probe.mount, mount_step, log, log_length);
++	if (error) {
++		return error;
++	}
 +	*read_error = nx721j_read_system_version(probe.mount, ctx, os_volume);
 +	if (preflight && !*read_error) {
 +		*log_length = nx721j_root_preflight(probe.mount, os_volume, log, probe.log_capacity, preflight == 3);
@@ -811,20 +882,12 @@
 +			}
 +		}
 +	}
-+#if CONFIG_MACF
-+	*unmount_error = mac_mount_check_umount(ctx, probe.mount);
-+	if (*unmount_error != 0) {
-+		mount_drop(probe.mount, 0);
-+		return 0;
-+	}
-+#endif
-+	/* safedounmount consumes the reference taken by mount_common. */
-+	*unmount_error = safedounmount(probe.mount, 0, ctx);
++	*unmount_error = nx721j_close_ro(probe.mount, ctx);
 +	return 0;
  }
  
  int
-@@ -14511,7 +15173,7 @@
+@@ -14511,7 +15236,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),

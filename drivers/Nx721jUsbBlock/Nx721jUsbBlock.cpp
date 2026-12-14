@@ -31,6 +31,7 @@ extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
 extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
+extern "C" int nx721j_pair_check(const char *, const char *, char *, int);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int preflight, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
@@ -704,7 +705,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
   unsigned reportedWait = 0;
   int pairOption = 0;
   const bool pairOnly = userspace && !launchProbe &&
-      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption >= 1 && pairOption <= 5);
+      PE_parse_boot_argn("nx721j-root-pair", &pairOption, sizeof(pairOption)) && (pairOption >= 1 && pairOption <= 6);
   PairSnapshot inventory = {};
   bool pairSeen = false;
   if (pairOnly) {
@@ -785,7 +786,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         if (!note(role ? "RO SystemOS begin" : "RO OS begin")) break;
         char log[mountLogCapacity], result[144];
         int length = sizeof(log), step = 0, check = -1, detach = -1;
-        const int level = pairOption == 5 ? 3 : (pairOption == 4 ? 2 : (pairOption == 3 ? 1 : 0));
+        const int level = pairOption >= 5 ? 3 : (pairOption == 4 ? 2 : (pairOption == 3 ? 1 : 0));
         const int err = nx721j_usb_apfs_readonly_check(path, role == 0, level, &step, &check, &detach, log, &length);
         snprintf(result, sizeof(result), "RO %s %s mount=%d step=%d plist=%d unmount=%d",
                  role ? "SystemOS" : "OS", path, err, step, check, detach);
@@ -798,6 +799,16 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         if (!err && !check) ++verified;
       }
       pairSeen = verified == 2;
+      if (pairSeen && pairOption == 6 && note("PAIRED begin")) {
+        char outer[64], inner[64], summary[mountLogCapacity];
+        snprintf(outer, sizeof(outer), "/dev/%s", inventory.names[os]);
+        snprintf(inner, sizeof(inner), "/dev/%s", inventory.names[1 - os]);
+        const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary));
+        note(summary);
+        if (mounted) {
+          for (;;) IOSleep(1000);
+        }
+      }
     }
   }
   for (unsigned elapsed = 0; !pairOnly && elapsed < sessionSeconds; elapsed += probeIntervalSeconds) {
