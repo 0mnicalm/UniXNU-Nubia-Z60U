@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,591 @@
+@@ -2607,6 +2747,602 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -753,7 +753,7 @@
 +}
 +
 +static int
-+nx721j_open_ro(const char *device_path, mount_t parent, mount_t *out, int *mount_step, char *log, int *log_length)
++nx721j_open_ro(const char *device_path, mount_t parent, int cryptex, mount_t *out, int *mount_step, char *log, int *log_length)
 +{
 +	struct nameidata nd;
 +	vfs_context_t ctx = vfs_context_current();
@@ -776,7 +776,7 @@
 +	}
 +
 +	NDINIT(&nd, LOOKUP, OP_MOUNT, NOFOLLOW | WANTPARENT | (parent ? 0 : NOCROSSMOUNT),
-+	    UIO_SYSSPACE, CAST_USER_ADDR_T((parent ? "/mnt/Developer" : "/mnt")), ctx);
++	    UIO_SYSSPACE, CAST_USER_ADDR_T((cryptex ? "/private/preboot/Cryptexes/OS" : parent ? "/mnt/Developer" : "/mnt")), ctx);
 +	int error = namei(&nd);
 +	if (error != 0) {
 +		return error;
@@ -820,18 +820,19 @@
 +	return safedounmount(mp, 0, ctx);
 +}
 +
-+int nx721j_pair_check(const char *, const char *, char *, int);
++int nx721j_pair_check(const char *, const char *, char *, int, int);
 +int
-+nx721j_pair_check(const char *os, const char *sys, char *log, int capacity)
++nx721j_pair_check(const char *os, const char *sys, char *log, int capacity, int cryptex)
 +{
 +	mount_t outer = NULL, inner = NULL;
 +	vfs_context_t ctx = vfs_context_current();
 +	int step = 0, len = capacity, child = -1, dyld = -1, cache = -1;
++	int direct = -1, alias = -1, same = -1;
 +	int inner_close = -1, outer_close = -1, times[2] = { -1, -1 };
-+	int err = nx721j_open_ro(os, NULL, &outer, &step, log, &len);
++	int err = nx721j_open_ro(os, NULL, 0, &outer, &step, log, &len);
 +	if (!err) {
 +		len = capacity;
-+		child = nx721j_open_ro(sys, outer, &inner, &step, log, &len);
++		child = nx721j_open_ro(sys, cryptex ? NULL : outer, cryptex, &inner, &step, log, &len);
 +		if (!child) {
 +			vnode_t root;
 +			dyld = VFS_ROOT(outer, &root, ctx);
@@ -844,6 +845,16 @@
 +				cache = nx721j_cache_sample(inner, root, ctx, times);
 +				vnode_put(root);
 +			}
++			if (cryptex) {
++				vnode_t a = NULLVP, b = NULLVP;
++				direct = vnode_lookup("/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64", VNODE_LOOKUP_NOFOLLOW, &a, ctx);
++				alias = vnode_lookup("/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64", VNODE_LOOKUP_NOFOLLOW, &b, ctx);
++				if (!direct && !alias) {
++					same = (a == b && vnode_mount(a) == inner && vnode_vtype(a) == VREG);
++				}
++				if (!alias) { vnode_put(b); }
++				if (!direct) { vnode_put(a); }
++			}
 +			inner_close = nx721j_close_ro(inner, ctx);
 +		}
 +		if (!child && inner_close) {
@@ -852,8 +863,8 @@
 +			outer_close = nx721j_close_ro(outer, ctx);
 +		}
 +	}
-+	snprintf(log, capacity, "PAIRED os=%d sys=%d step=%d dyld=%d cache=%d sysclose=%d osclose=%d",
-+	    err, child, step, dyld, cache, inner_close, outer_close);
++	snprintf(log, capacity, "PAIRED os=%d sys=%d step=%d dyld=%d cache=%d sysclose=%d osclose=%d direct=%d alias=%d same=%d",
++	    err, child, step, dyld, cache, inner_close, outer_close, direct, alias, same);
 +	return (!err && outer_close) || (!child && inner_close);
 +}
 +
@@ -866,7 +877,7 @@
 +{
 +	vfs_context_t ctx = vfs_context_current();
 +	struct nx721j_apfs_mount probe = { .log_capacity = *log_length };
-+	int error = nx721j_open_ro(device_path, NULL, &probe.mount, mount_step, log, log_length);
++	int error = nx721j_open_ro(device_path, NULL, 0, &probe.mount, mount_step, log, log_length);
 +	if (error) {
 +		return error;
 +	}
@@ -887,7 +898,7 @@
  }
  
  int
-@@ -14511,7 +15236,7 @@
+@@ -14511,7 +15247,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
