@@ -54,10 +54,10 @@ concurrency:
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
-  NX721J_PINNED_USB_BUILD: ${{ (github.ref == 'refs/heads/codex/nx721j-usb-block' || github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || inputs.native_aes || inputs.native_aes_link_only) && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
-  NX721J_NATIVE_AES: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || inputs.native_aes || inputs.native_aes_link_only }}
-  NX721J_NATIVE_AES_LINK_ONLY: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || inputs.native_aes_link_only }}
-  NX721J_NATIVE_AES_DELAYED: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' }}
+  NX721J_PINNED_USB_BUILD: ${{ (github.ref == 'refs/heads/codex/nx721j-usb-block' || github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || (github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || github.ref == 'refs/heads/codex/nx721j-paired-mount') || inputs.native_aes || inputs.native_aes_link_only) && (inputs.unixnu_repository || 'UniXNU/UniXNU') == 'UniXNU/UniXNU' && (inputs.unixnu_ref || 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7') == 'd1559e69a1c181e68ecfe70a721bc0a436caf2e7' }}
+  NX721J_NATIVE_AES: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes' || github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || (github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || github.ref == 'refs/heads/codex/nx721j-paired-mount') || inputs.native_aes || inputs.native_aes_link_only }}
+  NX721J_NATIVE_AES_LINK_ONLY: ${{ github.ref == 'refs/heads/codex/nx721j-native-aes-link-only' || (github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || github.ref == 'refs/heads/codex/nx721j-paired-mount') || inputs.native_aes_link_only }}
+  NX721J_NATIVE_AES_DELAYED: ${{ (github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || github.ref == 'refs/heads/codex/nx721j-paired-mount') }}
 
 jobs:
   kernel:
