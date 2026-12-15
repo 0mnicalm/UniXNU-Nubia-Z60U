@@ -803,7 +803,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         char outer[64], inner[64], summary[mountLogCapacity];
         snprintf(outer, sizeof(outer), "/dev/%s", inventory.names[os]);
         snprintf(inner, sizeof(inner), "/dev/%s", inventory.names[1 - os]);
-        const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary), pairOption - 6);
+        const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary), pairOption == 8 ? 2 : (pairOption == 7 ? 1 : 0));
         note(summary);
         if (mounted) {
           for (;;) IOSleep(1000);
