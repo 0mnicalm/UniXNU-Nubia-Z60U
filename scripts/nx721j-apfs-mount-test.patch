@@ -1191,7 +1191,7 @@
  #include <IOKit/assert.h>
  #include <sys/errno.h>
  #include <sys/kdebug.h>
-@@ -6607,11 +6608,69 @@
+@@ -6607,11 +6608,88 @@
  	return result;
  }
  
@@ -1200,6 +1200,9 @@
 +	kNx721jAesWaitNoMatch,
 +	kNx721jAesWaitMatched,
 +};
++static uint64_t nx721j_pair_wait_tid;
++static uintptr_t nx721j_pair_wait_caller;
++static unsigned nx721j_pair_wait_phase;
 +static uint64_t nx721j_aes_wait_tid;
 +static uintptr_t nx721j_aes_wait_caller;
 +static unsigned nx721j_aes_wait_phase;
@@ -1225,9 +1228,13 @@
 +int
 +nx721j_usb_apfs_image4_sample(char *log, int capacity)
 +{
-+	const unsigned phase = os_atomic_load(&nx721j_aes_wait_phase, acquire);
-+	const uint64_t tid = phase ? os_atomic_load(&nx721j_aes_wait_tid, relaxed) : 0;
-+	const uintptr_t caller = phase ? nx721j_aes_wait_caller : 0;
++	int mode = 0;
++	const bool paired = PE_parse_boot_argn("nx721j-root-pair", &mode, sizeof(mode)) && mode == 8;
++	const unsigned phase = paired ? os_atomic_load(&nx721j_pair_wait_phase, acquire) :
++	    os_atomic_load(&nx721j_aes_wait_phase, acquire);
++	const uint64_t tid = !phase ? 0 : (paired ? os_atomic_load(&nx721j_pair_wait_tid, relaxed) :
++	    os_atomic_load(&nx721j_aes_wait_tid, relaxed));
++	const uintptr_t caller = !phase ? 0 : (paired ? nx721j_pair_wait_caller : nx721j_aes_wait_caller);
 +	const int aes = nx721j_matched_service("IOAESAccelerator");
 +	const int image4 = nx721j_matched_service("AppleImage4");
 +	const int length = snprintf(log, capacity,
@@ -1253,7 +1260,19 @@
 +		nx721j_aes_wait_caller = (uintptr_t)__builtin_extract_return_addr(__builtin_return_address(0));
 +		os_atomic_store(&nx721j_aes_wait_phase, kNx721jAesWaitEntered, release);
 +	}
++	int mode = 0;
++	const bool observe = requested && requested->isEqualTo("IOAESAccelerator") &&
++	    PE_parse_boot_argn("nx721j-root-pair", &mode, sizeof(mode)) && mode == 8 &&
++	    os_atomic_cmpxchg(&nx721j_pair_wait_tid, 0, thread_tid(current_thread()), relaxed);
++	if (observe) {
++		nx721j_pair_wait_caller = (uintptr_t)__builtin_extract_return_addr(__builtin_return_address(0));
++		os_atomic_store(&nx721j_pair_wait_phase, kNx721jAesWaitEntered, release);
++	}
 +	IOService *result = IOService::waitForMatchingServiceWithToken(matching, timeout, NULL);
++	if (observe) {
++		os_atomic_store(&nx721j_pair_wait_phase,
++		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
++	}
 +	if (record) {
 +		os_atomic_store(&nx721j_aes_wait_phase,
 +		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
