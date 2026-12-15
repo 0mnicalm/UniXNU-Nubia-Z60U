@@ -804,6 +804,13 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         char outer[64], inner[64], summary[mountLogCapacity];
         snprintf(outer, sizeof(outer), "/dev/%s", inventory.names[os]);
         snprintf(inner, sizeof(inner), "/dev/%s", inventory.names[1 - os]);
+        auto sampleServices = [&]() {
+          const int length = nx721j_usb_apfs_image4_sample(summary, sizeof(summary));
+          if (length > 0 && length < mountLogCapacity) {
+            device->reportMountLog(*transport, kMountUserspaceImage4, summary, length);
+          }
+        };
+        if (pairOption == 8) sampleServices();
         const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary), pairOption == 8 ? 2 : (pairOption == 7 ? 1 : 0));
         note(summary);
         if (pairOption == 8) {
@@ -814,6 +821,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           const int size = nx721j_usb_apfs_user_thread_sample(summary, frames, sizeof(summary), &used);
           device->reportMountLog(*transport, kMountUserspaceThreadSample, summary, size);
           if (size && used) device->reportMountLog(*transport, kMountUserspaceThreadStack, frames, used);
+          sampleServices();
         }
         if (mounted) {
           for (;;) IOSleep(1000);
