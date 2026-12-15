@@ -979,12 +979,12 @@
 +		char path[256];
 +		size_t copied;
 +		__atomic_fetch_add(&nx113_total, 1, __ATOMIC_RELAXED);
-+		if (!copyinstr(ndp->ni_dirp, path, sizeof(path), &copied) && strstr(path, "dyld_shared_cache_")) {
-+			if (strstr(path, "/System/Cryptexes/OS/")) {
++		if (!copyinstr(ndp->ni_dirp, path, sizeof(path), &copied) && strnstr(path, "dyld_shared_cache_", copied)) {
++			if (strnstr(path, "/System/Cryptexes/OS/", copied)) {
 +				route = 1;
-+			} else if (strstr(path, "/private/preboot/")) {
++			} else if (strnstr(path, "/private/preboot/", copied)) {
 +				route = 2;
-+			} else if (strstr(path, "/System/Library/Caches/")) {
++			} else if (strnstr(path, "/System/Library/Caches/", copied)) {
 +				route = 4;
 +			} else {
 +				route = 8;
