@@ -31,6 +31,7 @@ extern "C" int nx721j_usb_apfs_user_progress(int *deviceAccess, int *mainReached
 extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
 extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
+extern "C" void nx113_report(char *, int);
 extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int preflight, int *mountStep,
                                              int *readError, int *unmountError,
@@ -805,6 +806,15 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
         snprintf(inner, sizeof(inner), "/dev/%s", inventory.names[1 - os]);
         const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary), pairOption == 8 ? 2 : (pairOption == 7 ? 1 : 0));
         note(summary);
+        if (pairOption == 8) {
+          nx113_report(summary, sizeof(summary));
+          note(summary);
+          char frames[mountLogCapacity];
+          int used = 0;
+          const int size = nx721j_usb_apfs_user_thread_sample(summary, frames, sizeof(summary), &used);
+          device->reportMountLog(*transport, kMountUserspaceThreadSample, summary, size);
+          if (size && used) device->reportMountLog(*transport, kMountUserspaceThreadStack, frames, used);
+        }
         if (mounted) {
           for (;;) IOSleep(1000);
         }
