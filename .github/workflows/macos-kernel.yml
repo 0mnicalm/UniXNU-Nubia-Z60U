@@ -60,8 +60,23 @@ env:
   NX721J_NATIVE_AES_DELAYED: ${{ (github.ref == 'refs/heads/codex/nx721j-native-aes-delayed' || github.ref == 'refs/heads/codex/nx721j-paired-mount') }}
 
 jobs:
+  choose-macos:
+    if: github.ref == 'refs/heads/codex/nx721j-paired-mount'
+    runs-on: ubuntu-slim
+    outputs:
+      label: ${{ steps.pick.outputs.label }}
+    steps:
+      - name: Randomly choose an Arm64 macOS runner image
+        id: pick
+        shell: bash
+        run: |
+          labels=(macos-15 macos-26)
+          printf 'label=%s\n' "${labels[RANDOM % 2]}" >> "$GITHUB_OUTPUT"
+
   kernel:
-    runs-on: ${{ (github.ref == 'refs/heads/codex/nx721j-usb-block' || github.ref == 'refs/heads/codex/nx721j-paired-mount') && 'macos-26' || 'macos-latest' }}
+    needs: choose-macos
+    if: ${{ !cancelled() && (needs.choose-macos.result == 'success' || needs.choose-macos.result == 'skipped') }}
+    runs-on: ${{ needs.choose-macos.outputs.label || (github.ref == 'refs/heads/codex/nx721j-usb-block' && 'macos-26' || 'macos-latest') }}
     timeout-minutes: 360
     steps:
       - name: Checkout NX721J device repository
