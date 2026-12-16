@@ -442,6 +442,7 @@ jobs:
               raise SystemExit("Pinned NativeAES start body differs")
           text = text.replace(start, traced)
           prefix = 'extern "C" void nx721j_native_aes_trace_call(unsigned method, unsigned phase, int status);\n\n'
+          prefix += 'extern "C" unsigned nx_pair_begin(unsigned, unsigned);\nextern "C" void nx_pair_finish(unsigned, unsigned);\n'
           first = text.index("IOReturn NativeAES::performAES(IOMemoryDescriptor *")
           second = text.index("IOReturn NativeAES::performAES(void *", first)
           methods = []
@@ -453,7 +454,9 @@ jobs:
               if count != expected_returns:
                   raise SystemExit(f"Unexpected return count in NativeAES method {method}: {count}")
               hooks = f"""  nx721j_native_aes_trace_call({method}, 1, 0);
-            const auto traceResult = [](IOReturn result) {{
+            const unsigned token = nx_pair_begin({method}, key ? key->selector : ~0U);
+            const auto traceResult = [token](IOReturn result) {{
+              nx_pair_finish(token, static_cast<unsigned>(result));
               nx721j_native_aes_trace_call({method}, 2, result);
               return result;
             }};

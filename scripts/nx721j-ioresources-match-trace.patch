@@ -691,7 +691,7 @@ index 808e034..10688d3 100644
  }
  
  struct IOServiceMatchContext {
-@@ -6675,6 +7064,157 @@ enum {
+@@ -6675,6 +7064,205 @@ enum {
  static uint64_t nx721j_aes_wait_tid;
  static uintptr_t nx721j_aes_wait_caller;
  static unsigned nx721j_aes_wait_phase;
@@ -812,6 +812,54 @@ index 808e034..10688d3 100644
 +	return snprintf(message, capacity, "AppleImage4 exception %s ESR=%08x PC=%llx LR=%llx FAR=%llx",
 +	    names[kind], snapshot.esr, (unsigned long long)snapshot.pc,
 +	    (unsigned long long)snapshot.lr, (unsigned long long)snapshot.far);
++}
++
++static struct {
++	unsigned method, selector, phase, status;
++} nx_pair_calls[8];
++static unsigned nx_pair_count;
++
++extern "C" unsigned
++nx_pair_begin(unsigned method, unsigned selector)
++{
++	if (os_atomic_load(&nx721j_pair_wait_phase, acquire) != kNx721jAesWaitMatched) {
++		return 0;
++	}
++	unsigned index = __atomic_fetch_add(&nx_pair_count, 1U, __ATOMIC_RELAXED);
++	if (index >= 8) {
++		return 0;
++	}
++	auto &entry = nx_pair_calls[index];
++	entry.method = method;
++	entry.selector = selector;
++	__atomic_store_n(&entry.phase, 1U, __ATOMIC_RELEASE);
++	return index + 1;
++}
++
++extern "C" void
++nx_pair_finish(unsigned token, unsigned status)
++{
++	if (token && token <= 8) {
++		auto &entry = nx_pair_calls[token - 1];
++		entry.status = status;
++		__atomic_store_n(&entry.phase, 2U, __ATOMIC_RELEASE);
++	}
++}
++
++extern "C" unsigned
++nx_pair_read(unsigned index, unsigned *method, unsigned *selector, unsigned *status)
++{
++	if (index >= 8) {
++		return 0;
++	}
++	auto &entry = nx_pair_calls[index];
++	unsigned phase = __atomic_load_n(&entry.phase, __ATOMIC_ACQUIRE);
++	if (phase) {
++		*method = entry.method;
++		*selector = entry.selector;
++		*status = phase == 2 ? entry.status : 0;
++	}
++	return phase;
 +}
 +
 +extern "C" void

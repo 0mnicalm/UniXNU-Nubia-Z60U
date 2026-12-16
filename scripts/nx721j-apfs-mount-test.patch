@@ -868,9 +868,9 @@
 +		__atomic_fetch_add(mapping ? &nx112_maps : &nx112_checks, 1, __ATOMIC_RELEASE);
 +	}
 +}
-+int nx721j_pair_check(const char *, const char *, char *, int, int);
++int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *), void *);
 +int
-+nx721j_pair_check(const char *os, const char *sys, char *log, int capacity, int cryptex)
++nx721j_pair_check(const char *os, const char *sys, char *log, int capacity, int cryptex, void (*observe)(void *), void *context)
 +{
 +	mount_t outer = NULL, inner = NULL;
 +	vfs_context_t ctx = vfs_context_current();
@@ -906,7 +906,7 @@
 +			if (cryptex == 2 && same == 1 && !dyld && !cache) {
 +				__atomic_store_n(&nx112_ready, 1, __ATOMIC_RELEASE);
 +				struct timespec ts = { .tv_sec = 40, .tv_nsec = 0 };
-+				(void)msleep(&nx112_maps, NULL, PVFS, "nx112_watch", &ts);
++				if (observe) { observe(context); } else { (void)msleep(&nx112_maps, NULL, PVFS, "nx112_watch", &ts); }
 +			}
 +			inner_close = nx721j_close_ro(inner, ctx);
 +		}

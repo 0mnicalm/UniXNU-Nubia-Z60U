@@ -32,12 +32,13 @@ extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
 extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
 extern "C" void nx113_report(char *, int);
-extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int);
+extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *), void *);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int preflight, int *mountStep,
                                              int *readError, int *unmountError,
                                              char *log, int *logLength);
 #if defined(NX721J_NATIVE_AES_DELAYED)
 extern "C" void nx721j_resources_trace_arm();
+extern "C" unsigned nx_pair_read(unsigned, unsigned *, unsigned *, unsigned *);
 extern "C" void nx721j_resources_trace_disarm();
 extern "C" uint64_t nx721j_resources_trace_read();
 extern "C" const char *nx721j_resources_trace_candidate();
@@ -114,6 +115,7 @@ enum NativeAesMatchGate : unsigned {
   kAesGateHold,
   kAesGateRelease,
   kAesGateCancel,
+  kAesGatePaired,
 };
 unsigned aesMatchPhase = kAesMatchQueued;
 unsigned aesMatchGate = kAesGateHold;
@@ -126,11 +128,12 @@ void runNativeAesMatching(void *context, wait_result_t)
       __atomic_load_n(&aesMatchGate, __ATOMIC_ACQUIRE) == kAesGateHold; ++attempt) {
     IOSleep(20);
   }
-  if (__atomic_load_n(&aesMatchGate, __ATOMIC_ACQUIRE) == kAesGateRelease) {
+  const unsigned gate = __atomic_load_n(&aesMatchGate, __ATOMIC_ACQUIRE);
+  if (gate == kAesGateRelease || gate == kAesGatePaired) {
     __atomic_store_n(&aesMatchPhase, kAesMatchEntered, __ATOMIC_RELEASE);
-    nx721j_resources_trace_arm();
+    if (gate == kAesGateRelease) nx721j_resources_trace_arm();
     resources->registerService(kIOServiceAsynchronous);
-    nx721j_resources_trace_disarm();
+    if (gate == kAesGateRelease) nx721j_resources_trace_disarm();
     __atomic_store_n(&aesMatchPhase, kAesMatchReturned, __ATOMIC_RELEASE);
   } else {
     __atomic_store_n(&aesMatchPhase, kAesMatchExpired, __ATOMIC_RELEASE);
@@ -159,6 +162,26 @@ OSArray *makeNativeAesPersonality()
   if (entry) entry->release();
   if (!prepared && drivers) drivers->release();
   return prepared ? drivers : nullptr;
+}
+
+const char *startPairedAes()
+{
+  auto *resources = IOService::getResourceService();
+  if (!resources || !resources->getProperty("IOBSD")) return "PAIR_AES no IOBSD";
+  auto *drivers = makeNativeAesPersonality();
+  if (!drivers) return "PAIR_AES personality failed";
+  const bool added = gIOCatalogue && gIOCatalogue->addDrivers(drivers, false);
+  drivers->release();
+  if (!added) return "PAIR_AES catalogue rejected";
+  thread_t worker = THREAD_NULL;
+  resources->retain();
+  if (kernel_thread_start(runNativeAesMatching, resources, &worker) != KERN_SUCCESS) {
+    resources->release();
+    return "PAIR_AES worker failed";
+  }
+  thread_deallocate(worker);
+  __atomic_store_n(&aesMatchGate, kAesGatePaired, __ATOMIC_RELEASE);
+  return "PAIR_AES worker released";
 }
 
 #endif
@@ -811,7 +834,42 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           }
         };
         if (pairOption == 8) sampleServices();
-        const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary), pairOption == 8 ? 2 : (pairOption == 7 ? 1 : 0));
+        void (*observe)(void *) = nullptr;
+        void *context = nullptr;
+#if defined(NX721J_NATIVE_AES_DELAYED)
+        auto watch = [&]() {
+          if (!note("PAIR_AES verified")) return;
+          if (!note(startPairedAes())) return;
+          unsigned phases[8] = {};
+          unsigned previous = ~0U;
+          char message[112];
+          for (unsigned poll = 0; poll < 400; ++poll) {
+            IOSleep(100);
+            const unsigned worker = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
+            if (worker != previous) {
+              snprintf(message, sizeof(message), "PAIR_AES worker=%u", worker);
+              if (!note(message)) return;
+              previous = worker;
+            }
+            for (unsigned index = 0; index < 8; ++index) {
+              unsigned method = 0, selector = 0, status = 0;
+              const unsigned phase = nx_pair_read(index, &method, &selector, &status);
+              if (!phase || phase == phases[index]) continue;
+              snprintf(message, sizeof(message),
+                       "PAIR_AES call=%u method=%u selector=%u phase=%u status=%08x",
+                       index, method, selector, phase, status);
+              if (!note(message)) return;
+              phases[index] = phase;
+            }
+          }
+        };
+        if (pairOption == 8) {
+          observe = [](void *opaque) { (*static_cast<decltype(watch) *>(opaque))(); };
+          context = &watch;
+        }
+#endif
+        const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary),
+            pairOption == 8 ? 2 : (pairOption == 7 ? 1 : 0), observe, context);
         note(summary);
         if (pairOption == 8) {
           nx113_report(summary, sizeof(summary));
