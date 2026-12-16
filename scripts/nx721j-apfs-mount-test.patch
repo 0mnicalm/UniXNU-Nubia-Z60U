@@ -1191,7 +1191,7 @@
  #include <IOKit/assert.h>
  #include <sys/errno.h>
  #include <sys/kdebug.h>
-@@ -6607,11 +6608,88 @@
+@@ -6607,11 +6608,101 @@
  	return result;
  }
  
@@ -1203,6 +1203,15 @@
 +static uint64_t nx721j_pair_wait_tid;
 +static uintptr_t nx721j_pair_wait_caller;
 +static unsigned nx721j_pair_wait_phase;
++static unsigned nx721j_pair_wait_ack;
++extern "C" unsigned nx_pair_wait_snapshot(bool acknowledge)
++{
++	const unsigned phase = os_atomic_load(&nx721j_pair_wait_phase, acquire);
++	if (acknowledge) {
++		os_atomic_store(&nx721j_pair_wait_ack, 1U, release);
++	}
++	return phase;
++}
 +static uint64_t nx721j_aes_wait_tid;
 +static uintptr_t nx721j_aes_wait_caller;
 +static unsigned nx721j_aes_wait_phase;
@@ -1272,6 +1281,10 @@
 +	if (observe) {
 +		os_atomic_store(&nx721j_pair_wait_phase,
 +		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
++		for (unsigned poll = 0; poll < 100; ++poll) {
++			if (os_atomic_load(&nx721j_pair_wait_ack, acquire)) break;
++			IOSleep(10);
++		}
 +	}
 +	if (record) {
 +		os_atomic_store(&nx721j_aes_wait_phase,

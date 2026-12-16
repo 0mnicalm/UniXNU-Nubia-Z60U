@@ -39,6 +39,7 @@ extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolu
 #if defined(NX721J_NATIVE_AES_DELAYED)
 extern "C" void nx721j_resources_trace_arm();
 extern "C" unsigned nx_pair_read(unsigned, unsigned *, unsigned *, unsigned *);
+extern "C" unsigned nx_pair_wait_snapshot(bool);
 extern "C" void nx721j_resources_trace_disarm();
 extern "C" uint64_t nx721j_resources_trace_read();
 extern "C" const char *nx721j_resources_trace_candidate();
@@ -119,6 +120,7 @@ enum NativeAesMatchGate : unsigned {
 };
 unsigned aesMatchPhase = kAesMatchQueued;
 unsigned aesMatchGate = kAesGateHold;
+unsigned pairedEntryAck = 0;
 
 void runNativeAesMatching(void *context, wait_result_t)
 {
@@ -131,6 +133,12 @@ void runNativeAesMatching(void *context, wait_result_t)
   const unsigned gate = __atomic_load_n(&aesMatchGate, __ATOMIC_ACQUIRE);
   if (gate == kAesGateRelease || gate == kAesGatePaired) {
     __atomic_store_n(&aesMatchPhase, kAesMatchEntered, __ATOMIC_RELEASE);
+    if (gate == kAesGatePaired) {
+      for (unsigned poll = 0; poll < 100; ++poll) {
+        if (__atomic_load_n(&pairedEntryAck, __ATOMIC_ACQUIRE)) break;
+        IOSleep(10);
+      }
+    }
     if (gate == kAesGateRelease) nx721j_resources_trace_arm();
     resources->registerService(kIOServiceAsynchronous);
     if (gate == kAesGateRelease) nx721j_resources_trace_disarm();
@@ -180,8 +188,7 @@ const char *startPairedAes()
     return "PAIR_AES worker failed";
   }
   thread_deallocate(worker);
-  __atomic_store_n(&aesMatchGate, kAesGatePaired, __ATOMIC_RELEASE);
-  return "PAIR_AES worker released";
+  return nullptr;
 }
 
 #endif
@@ -839,17 +846,38 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
 #if defined(NX721J_NATIVE_AES_DELAYED)
         auto watch = [&]() {
           if (!note("PAIR_AES verified")) return;
-          if (!note(startPairedAes())) return;
+          const char *failure = startPairedAes();
+          if (!note(failure ? failure : "PAIR_AES worker created")) {
+            __atomic_store_n(&aesMatchGate, kAesGateCancel, __ATOMIC_RELEASE);
+            return;
+          }
           unsigned phases[8] = {};
           unsigned previous = ~0U;
+          unsigned previousWait = ~0U;
+          bool released = false;
           char message[112];
           for (unsigned poll = 0; poll < 400; ++poll) {
-            IOSleep(100);
+            IOSleep(poll < 200 ? 10 : 190);
             const unsigned worker = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
             if (worker != previous) {
               snprintf(message, sizeof(message), "PAIR_AES worker=%u", worker);
               if (!note(message)) return;
               previous = worker;
+              if (worker == kAesMatchEntered) {
+                __atomic_store_n(&pairedEntryAck, 1U, __ATOMIC_RELEASE);
+              }
+            }
+            const unsigned waiting = nx_pair_wait_snapshot(false);
+            if (waiting != previousWait) {
+              snprintf(message, sizeof(message), "PAIR_AES wait=%u", waiting);
+              if (!note(message)) return;
+              previousWait = waiting;
+              if (waiting >= 2) nx_pair_wait_snapshot(true);
+            }
+            if (!failure && !released && worker == kAesMatchWaiting) {
+              __atomic_store_n(&aesMatchGate, kAesGatePaired, __ATOMIC_RELEASE);
+              released = true;
+              if (!note("PAIR_AES worker released")) return;
             }
             for (unsigned index = 0; index < 8; ++index) {
               unsigned method = 0, selector = 0, status = 0;
