@@ -82,6 +82,15 @@ jobs:
       - name: Checkout NX721J device repository
         uses: actions/checkout@v4
 
+      - name: Select Xcode 26.3 on macOS 15
+        if: ${{ needs.choose-macos.outputs.label == 'macos-15' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk iphoneos clang++ -Werror -Wunnecessary-virtual-specifier -x c++ -fsyntax-only /dev/null
+
       - name: Verify NativeAES build selection
         if: ${{ env.NX721J_NATIVE_AES == 'true' }}
         run: test "$NX721J_PINNED_USB_BUILD" = true
