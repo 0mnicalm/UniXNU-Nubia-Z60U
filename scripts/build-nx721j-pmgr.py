@@ -14,6 +14,8 @@ import struct
 import subprocess
 import sys
 
+from nx721j_compiler_warnings import optional_virtual_specifier_warning
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/sheng-platform-power'
 OUT.mkdir(parents=True, exist_ok=True)
@@ -88,7 +90,8 @@ while i < len(arguments):
     i += 1
 command += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-c99-designator',
             '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion',
-            '-Wno-unnecessary-virtual-specifier', '-I', OUT, '-I', ROOT / '.cache/xnu-work/osfmk']
+            '-I', OUT, '-I', ROOT / '.cache/xnu-work/osfmk']
+command += optional_virtual_specifier_warning(command[0], record['directory'])
 run(command, cwd=record['directory'])
 raw = obj.read_bytes()
 info = macho(raw)

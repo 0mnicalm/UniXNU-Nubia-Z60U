@@ -89,7 +89,6 @@ jobs:
           set -euo pipefail
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           xcodebuild -version
-          xcrun --sdk iphoneos clang++ -Werror -Wunnecessary-virtual-specifier -x c++ -fsyntax-only /dev/null
 
       - name: Verify NativeAES build selection
         if: ${{ env.NX721J_NATIVE_AES == 'true' }}

@@ -7,6 +7,8 @@ from pathlib import Path
 import struct
 import subprocess
 
+from nx721j_compiler_warnings import optional_virtual_specifier_warning
+
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('component', choices=['ArmVirtPlatform', 'ArmDTPlatform', 'ArmCpu', 'NativeAES', 'NativeVirtioBlock', 'NativeRamBlock', 'Nx721jUsbBlock', 'NativeMobileDisplay', 'NativeVirtioConsole', 'NativeLegacyDisplay', 'NativeGOPPresenter', 'NativeOfflineGPU', 'NativeOfflineAccelerator', 'NativeIOGPUProviderProbe', 'NativeUfs', 'NativeHidInput', 'NativeKeyStoreEvents', 'NativeAdreno'])
@@ -116,7 +118,8 @@ while index < len(arguments):
     index += 1
 command.extend(['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
                 '-Wno-c99-designator', '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion',
-                '-Wno-unnecessary-virtual-specifier', '-I', str(ROOT / '.cache/xnu-work/osfmk')])
+                '-I', str(ROOT / '.cache/xnu-work/osfmk')])
+command += optional_virtual_specifier_warning(command[0], record['directory'])
 if component in ('NativeVirtioBlock', 'NativeRamBlock', 'NativeUfs', 'Nx721jUsbBlock'):
     command += ['-I', str(ROOT / 'build/storage-abi/include')]
     if args.verified_root:
