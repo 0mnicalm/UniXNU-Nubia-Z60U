@@ -870,6 +870,12 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           unsigned matchedPolls = 0;
           bool released = false;
           char message[112];
+          const auto reportDyld = [&](const char *point) {
+            nx120_report(summary, sizeof(summary));
+            char row[mountLogCapacity];
+            const int length = snprintf(row, sizeof(row), "%s %s", point, summary);
+            return length > 0 && length < mountLogCapacity && note(row);
+          };
           for (unsigned poll = 0; poll < 400; ++poll) {
             IOSleep(poll < 200 ? 10 : 190);
             const unsigned worker = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
@@ -886,9 +892,14 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               snprintf(message, sizeof(message), "PAIR_AES wait=%u", waiting);
               if (!note(message)) return;
               previousWait = waiting;
+              if (waiting == 3 && !reportDyld("PRE_ACK")) return;
               if (waiting >= 2) nx_pair_wait_snapshot(true);
             }
             if (!failure && !released && worker == kAesMatchWaiting) {
+              if (!reportDyld("PRE_RELEASE")) {
+                __atomic_store_n(&aesMatchGate, kAesGateCancel, __ATOMIC_RELEASE);
+                return;
+              }
               __atomic_store_n(&aesMatchGate, kAesGatePaired, __ATOMIC_RELEASE);
               released = true;
               if (!note("PAIR_AES worker released")) return;
@@ -905,8 +916,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               nx_pair_ack(index, phase);
             }
             if (waiting == 3 && ++matchedPolls == 2) {
-              nx120_report(summary, sizeof(summary));
-              if (!note(summary)) return;
+              if (!reportDyld("POST_ACK")) return;
               sampleThread();
               if (!note("Early PID 1 sample returned")) return;
             }
