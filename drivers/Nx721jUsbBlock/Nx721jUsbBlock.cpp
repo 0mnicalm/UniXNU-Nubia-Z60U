@@ -32,6 +32,7 @@ extern "C" int nx721j_usb_apfs_user_log(char *log, int capacity);
 extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, int capacity, int *stackLength);
 extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
 extern "C" void nx113_report(char *, int);
+extern "C" void nx120_report(char *, int);
 extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *, const char *), void *);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int preflight, int *mountStep,
                                              int *readError, int *unmountError,
@@ -904,7 +905,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               nx_pair_ack(index, phase);
             }
             if (waiting == 3 && ++matchedPolls == 2) {
-              if (!note("AES monitor after wait ack")) return;
+              nx120_report(summary, sizeof(summary));
+              if (!note(summary)) return;
               sampleThread();
               if (!note("Early PID 1 sample returned")) return;
             }

@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,669 @@
+@@ -2607,6 +2747,679 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -826,6 +826,16 @@
 +static int nx113_start = -1, nx113_remap = -1;
 +static unsigned nx113_total, nx113_attempt, nx113_paths;
 +static int nx113_error = -1;
++void nx120_report(char *, int);
++void
++nx120_report(char *out, int capacity)
++{
++	snprintf(out, capacity, "EARLY_DYLD opens=%u attempts=%u checks=%u checkrc=%d maps=%u maprc=%d",
++	    __atomic_load_n(&nx112_opens, __ATOMIC_ACQUIRE), __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx112_checks, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_check_rc, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
++}
++
 +void nx113_report(char *, int);
 +void
 +nx113_report(char *out, int capacity)
@@ -1174,7 +1184,7 @@
 +	    (unsigned long)frames[5], (unsigned long)frames[6], (unsigned long)frames[7],
 +	    (unsigned long)frames[8], (unsigned long)frames[9], (unsigned long)frames[10],
 +	    (unsigned long)frames[11]);
-+	*stack_length = written < capacity ? written : capacity - 1;
++	*stack_length = frames[0] && written > 0 ? (written < capacity ? written : capacity - 1) : 0;
 +	return length < capacity ? length : capacity - 1;
 +#else
 +#pragma unused(task, info, stack_log, capacity, stack_length)
