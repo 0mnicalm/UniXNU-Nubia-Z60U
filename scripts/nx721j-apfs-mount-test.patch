@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,665 @@
+@@ -2607,6 +2747,669 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -868,9 +868,9 @@
 +		__atomic_fetch_add(mapping ? &nx112_maps : &nx112_checks, 1, __ATOMIC_RELEASE);
 +	}
 +}
-+int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *), void *);
++int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *, const char *), void *);
 +int
-+nx721j_pair_check(const char *os, const char *sys, char *log, int capacity, int cryptex, void (*observe)(void *), void *context)
++nx721j_pair_check(const char *os, const char *sys, char *log, int capacity, int cryptex, void (*observe)(void *, const char *), void *context)
 +{
 +	mount_t outer = NULL, inner = NULL;
 +	vfs_context_t ctx = vfs_context_current();
@@ -906,14 +906,18 @@
 +			if (cryptex == 2 && same == 1 && !dyld && !cache) {
 +				__atomic_store_n(&nx112_ready, 1, __ATOMIC_RELEASE);
 +				struct timespec ts = { .tv_sec = 40, .tv_nsec = 0 };
-+				if (observe) { observe(context); } else { (void)msleep(&nx112_maps, NULL, PVFS, "nx112_watch", &ts); }
++				if (observe) { observe(context, NULL); } else { (void)msleep(&nx112_maps, NULL, PVFS, "nx112_watch", &ts); }
 +			}
++			if (observe) observe(context, "SystemOS close begin");
 +			inner_close = nx721j_close_ro(inner, ctx);
++			if (observe) observe(context, "SystemOS close returned");
 +		}
 +		if (!child && inner_close) {
 +			mount_drop(outer, 0);
 +		} else {
++			if (observe) observe(context, "OS close begin");
 +			outer_close = nx721j_close_ro(outer, ctx);
++			if (observe) observe(context, "OS close returned");
 +		}
 +	}
 +	snprintf(log, capacity, "PAIRED os=%d sys=%d step=%d dyld=%d cache=%d sysclose=%d osclose=%d direct=%d alias=%d same=%d",
