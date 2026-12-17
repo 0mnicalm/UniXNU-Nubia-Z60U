@@ -40,6 +40,7 @@ extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolu
 extern "C" void nx721j_resources_trace_arm();
 extern "C" unsigned nx_pair_read(unsigned, unsigned *, unsigned *, unsigned *);
 extern "C" unsigned nx_pair_wait_snapshot(bool);
+extern "C" void nx_pair_ack(unsigned, unsigned);
 extern "C" void nx721j_resources_trace_disarm();
 extern "C" uint64_t nx721j_resources_trace_read();
 extern "C" const char *nx721j_resources_trace_candidate();
@@ -854,6 +855,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           unsigned phases[8] = {};
           unsigned previous = ~0U;
           unsigned previousWait = ~0U;
+          unsigned matchedPolls = 0;
           bool released = false;
           char message[112];
           for (unsigned poll = 0; poll < 400; ++poll) {
@@ -888,7 +890,9 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                        index, method, selector, phase, status);
               if (!note(message)) return;
               phases[index] = phase;
+              nx_pair_ack(index, phase);
             }
+            if (waiting == 3 && ++matchedPolls == 2 && !note("AES monitor after wait ack")) return;
           }
         };
         if (pairOption == 8) {

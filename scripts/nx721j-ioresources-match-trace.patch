@@ -691,7 +691,7 @@ index 808e034..10688d3 100644
  }
  
  struct IOServiceMatchContext {
-@@ -6675,6 +7064,205 @@ enum {
+@@ -6675,6 +7064,228 @@ enum {
  static uint64_t nx721j_aes_wait_tid;
  static uintptr_t nx721j_aes_wait_caller;
  static unsigned nx721j_aes_wait_phase;
@@ -815,9 +815,32 @@ index 808e034..10688d3 100644
 +}
 +
 +static struct {
-+	unsigned method, selector, phase, status;
++	unsigned method, selector, phase, status, ack;
 +} nx_pair_calls[8];
 +static unsigned nx_pair_count;
++static unsigned nx_pair_first;
++
++extern "C" void nx_pair_ack(unsigned index, unsigned phase)
++{
++	if (index < 8) {
++		__atomic_store_n(&nx_pair_calls[index].ack, phase, __ATOMIC_RELEASE);
++	}
++}
++
++static void nx_pair_publish(unsigned index, unsigned phase)
++{
++	auto &entry = nx_pair_calls[index];
++	__atomic_store_n(&entry.phase, phase, __ATOMIC_RELEASE);
++	if (os_atomic_load(&nx721j_pair_wait_tid, relaxed) != thread_tid(current_thread())) return;
++	if (phase == 1) {
++		if (!os_atomic_cmpxchg(&nx_pair_first, 0U, index + 1, relaxed)) return;
++	}
++	if (__atomic_load_n(&nx_pair_first, __ATOMIC_RELAXED) != index + 1) return;
++	for (unsigned poll = 0; poll < 100; ++poll) {
++		if (__atomic_load_n(&entry.ack, __ATOMIC_ACQUIRE) >= phase) break;
++		IOSleep(10);
++	}
++}
 +
 +extern "C" unsigned
 +nx_pair_begin(unsigned method, unsigned selector)
@@ -832,7 +855,7 @@ index 808e034..10688d3 100644
 +	auto &entry = nx_pair_calls[index];
 +	entry.method = method;
 +	entry.selector = selector;
-+	__atomic_store_n(&entry.phase, 1U, __ATOMIC_RELEASE);
++	nx_pair_publish(index, 1U);
 +	return index + 1;
 +}
 +
@@ -842,7 +865,7 @@ index 808e034..10688d3 100644
 +	if (token && token <= 8) {
 +		auto &entry = nx_pair_calls[token - 1];
 +		entry.status = status;
-+		__atomic_store_n(&entry.phase, 2U, __ATOMIC_RELEASE);
++		nx_pair_publish(token - 1, 2U);
 +	}
 +}
 +
