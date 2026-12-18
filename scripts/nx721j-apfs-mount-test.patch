@@ -1536,10 +1536,17 @@
  		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */
 --- a/bsd/vm/vm_unix.c
 +++ b/bsd/vm/vm_unix.c
-@@ -2089,9 +2089,33 @@
+@@ -2089,9 +2089,40 @@
   * ENOMEM	shared region is empty
   * EFAULT	bad address for "start_address"
   */
++static unsigned nx132_site;
++unsigned nx132_map_site(void);
++unsigned
++nx132_map_site(void)
++{
++	return __atomic_load_n(&nx132_site, __ATOMIC_ACQUIRE);
++}
 +static int
 +nx112_shared_region_check_np(
 +	__unused struct proc                    *p,
@@ -1598,7 +1605,66 @@
  					SHARED_REGION_TRACE_ERROR(("shared_region: %p [%d(%s)] "
  					    "check_np(0x%llx) "
  					    "vm_shared_region_auth_remap() failed\n",
-@@ -2885,8 +2914,29 @@
+@@ -2311,5 +2347,6 @@
+ 		SHARED_REGION_TRACE_ERROR(
+ 			("shared_region: map(%p) root_dir mismatch\n",
+ 			(void *)VM_KERNEL_ADDRPERM(current_thread())));
++		if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2314U, __ATOMIC_RELEASE);
+ 		error = EPERM;
+ 		goto done;
+@@ -2383,5 +2420,6 @@
+ 				"fd=%d not readable\n",
+ 				(void *)VM_KERNEL_ADDRPERM(current_thread()),
+ 				proc_getpid(p), p->p_comm, srfmp->fd));
++			if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2386U, __ATOMIC_RELEASE);
+ 			error = EPERM;
+ 			goto done;
+@@ -2507,5 +2545,6 @@
+ 				proc_getpid(p), p->p_comm,
+ 				(void *)VM_KERNEL_ADDRPERM(srfmp->vp),
+ 				srfmp->vp->v_name, va.va_uid));
++			if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2510U, __ATOMIC_RELEASE);
+ 			error = EPERM;
+ 			goto done;
+@@ -2546,5 +2585,6 @@
+ 					proc_getpid(p), p->p_comm,
+ 					(void *)VM_KERNEL_ADDRPERM(srfmp->vp),
+ 					srfmp->vp->v_name));
++				if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2549U, __ATOMIC_RELEASE);
+ 				error = EPERM;
+ 				goto done;
+@@ -2573,5 +2613,6 @@
+ 					proc_getpid(p), p->p_comm,
+ 					(void *)VM_KERNEL_ADDRPERM(srfmp->vp),
+ 					srfmp->vp->v_name));
++				if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2576U, __ATOMIC_RELEASE);
+ 				error = EPERM;
+ 				if (preboot_vp) {
+@@ -2620,5 +2661,6 @@
+ 				proc_getpid(p), p->p_comm,
+ 				(void *)VM_KERNEL_ADDRPERM(srfmp->vp),
+ 				srfmp->vp->v_name));
++			if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2623U, __ATOMIC_RELEASE);
+ 			error = EPERM;
+ 			goto done;
+@@ -2739,3 +2781,4 @@
+ 	 */
++	if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2740U, __ATOMIC_RELEASE);
+ 	error = shared_region_map_and_slide_setup(p, files_count,
+ 	    files, mappings_count, mappings,
+@@ -2748,3 +2791,4 @@
+ 	/* map the file(s) into that shared region's submap */
++	if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2749U, __ATOMIC_RELEASE);
+ 	kr = vm_shared_region_map_file(shared_region, files_count, sr_file_mappings);
+ 	if (kr != KERN_SUCCESS) {
+@@ -2763,5 +2807,6 @@
+ 		error = EFAULT;
+ 		break;
+ 	case KERN_PROTECTION_FAILURE:
++		if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2766U, __ATOMIC_RELEASE);
+ 		error = EPERM;
+ 		break;
+@@ -2885,8 +2930,29 @@
  #define SLIDE_AMOUNT_MASK ~SIXTEENK_PAGE_MASK
  #endif
  

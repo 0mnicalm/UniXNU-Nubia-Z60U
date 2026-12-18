@@ -654,6 +654,7 @@ void nx721j_usb_quiesce_block(IOService *device)
 static unsigned completedUsbBlocks;
 static unsigned cacheWatch;
 extern "C" unsigned nx131_watch(unsigned, unsigned, int *);
+extern "C" unsigned nx132_map_site(void);
 
 static IOReturn readUsbBlocks(void *context, UInt64 block, UInt32 count, void *destination)
 {
@@ -910,8 +911,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
             IOSleep(poll < 200 ? 10 : (poll < 400 ? 190 : 1000));
             const unsigned event = nx131_watch(1, 0, &mapResult);
             if (event > mapAck) {
-              snprintf(message, sizeof(message), "MAP phase=%u rc=%d blocks=%u", event,
-                       mapResult,
+              snprintf(message, sizeof(message), "MAP phase=%u rc=%d site=%u blocks=%u", event,
+                       mapResult, nx132_map_site(),
                        __atomic_load_n(&completedUsbBlocks, __ATOMIC_RELAXED));
               const bool sent = note(message);
               mapAck = event;
