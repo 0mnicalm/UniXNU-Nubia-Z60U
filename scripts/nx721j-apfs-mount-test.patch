@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,747 @@
+@@ -2607,6 +2747,780 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -867,12 +867,37 @@
 +	return 1;
 +}
 +static unsigned nx125_copy_errors;
++static struct {
++	char leaf[33];
++	unsigned ready;
++	int rc;
++} nx126_files[16];
++static void
++nx126_capture(unsigned slot, const char *path)
++{
++	if (slot >= 16) return;
++	const char *leaf = path;
++	for (const char *scan = path; *scan; ++scan) {
++		if (*scan == '/') leaf = scan + 1;
++	}
++	size_t length = strlen(leaf);
++	if (length > 32) leaf += length - 32;
++	unsigned used = 0;
++	while (*leaf && used < 32) {
++		unsigned char value = *leaf++;
++		nx126_files[slot].leaf[used++] = value > 32 && value < 127 ? value : '_';
++	}
++	nx126_files[slot].leaf[used] = 0;
++	__atomic_store_n(&nx126_files[slot].rc, -1, __ATOMIC_RELAXED);
++	__atomic_store_n(&nx126_files[slot].ready, 1U, __ATOMIC_RELEASE);
++}
 +void nx125_live(char *, int);
 +void
 +nx125_live(char *out, int capacity)
 +{
++	unsigned total = __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE);
 +	snprintf(out, capacity, "LIVE n=%u/%u o=%u/%x/%d/%u m=%u/%u/%d",
-+	    __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE),
++	    total,
 +	    __atomic_load_n(&nx125_copy_errors, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx113_paths, __ATOMIC_ACQUIRE),
@@ -881,6 +906,14 @@
 +	    __atomic_load_n(&nx124_entries, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
++	unsigned end = total > 16 ? 16 : total;
++	for (unsigned slot = end > 2 ? end - 2 : 0; slot < end; ++slot) {
++		if (!__atomic_load_n(&nx126_files[slot].ready, __ATOMIC_ACQUIRE)) continue;
++		int used = (int)strlen(out);
++		if (used >= capacity) break;
++		snprintf(out + used, capacity - used, " f%u=%d:%s", slot + 1,
++		    __atomic_load_n(&nx126_files[slot].rc, __ATOMIC_ACQUIRE), nx126_files[slot].leaf);
++	}
 +}
 +void nx120_report(char *, int);
 +void
@@ -1043,7 +1076,7 @@
  }
  
  int
-@@ -4578,8 +5393,45 @@
+@@ -4578,8 +5426,50 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1056,14 +1089,18 @@
 +    struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
 +{
 +	unsigned route = 0;
++	unsigned slot = 16;
 +	if (__atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE) == 2 &&
 +	    proc_pid(vfs_context_proc(ctx)) == 1 && UIO_SEG_IS_USER_SPACE(ndp->ni_segflg)) {
 +		char path[256];
 +		size_t copied;
-+		__atomic_fetch_add(&nx113_total, 1, __ATOMIC_RELAXED);
++		slot = __atomic_fetch_add(&nx113_total, 1, __ATOMIC_RELAXED);
 +		if (copyinstr(ndp->ni_dirp, path, sizeof(path), &copied)) {
 +			__atomic_fetch_add(&nx125_copy_errors, 1, __ATOMIC_RELAXED);
-+		} else if (strnstr(path, "dyld_shared_cache_", copied)) {
++			path[0] = 0;
++		}
++		nx126_capture(slot, path);
++		if (path[0] && strnstr(path, "dyld_shared_cache_", copied)) {
 +			if (strnstr(path, "/System/Cryptexes/OS/", copied)) {
 +				route = 1;
 +			} else if (strnstr(path, "/private/preboot/", copied)) {
@@ -1078,6 +1115,7 @@
 +		}
 +	}
 +	int result = nx113_open1(ctx, ndp, uflags, vap, fp_init, initarg, retval, authfd);
++	if (slot < 16) __atomic_store_n(&nx126_files[slot].rc, result, __ATOMIC_RELEASE);
 +	if (route) {
 +		__atomic_store_n(&nx113_error, result, __ATOMIC_RELEASE);
 +	}
