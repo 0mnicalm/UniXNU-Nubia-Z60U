@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,731 @@
+@@ -2607,6 +2747,747 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -866,6 +866,22 @@
 +	    nx122_calls[index].entries, nx122_calls[index].maps, nx122_calls[index].maprc);
 +	return 1;
 +}
++static unsigned nx125_copy_errors;
++void nx125_live(char *, int);
++void
++nx125_live(char *out, int capacity)
++{
++	snprintf(out, capacity, "LIVE n=%u/%u o=%u/%x/%d/%u m=%u/%u/%d",
++	    __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx125_copy_errors, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx113_paths, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx113_error, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx112_opens, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx124_entries, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
++}
 +void nx120_report(char *, int);
 +void
 +nx120_report(char *out, int capacity)
@@ -1027,7 +1043,7 @@
  }
  
  int
-@@ -4578,8 +5377,43 @@
+@@ -4578,8 +5393,45 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1045,7 +1061,9 @@
 +		char path[256];
 +		size_t copied;
 +		__atomic_fetch_add(&nx113_total, 1, __ATOMIC_RELAXED);
-+		if (!copyinstr(ndp->ni_dirp, path, sizeof(path), &copied) && strnstr(path, "dyld_shared_cache_", copied)) {
++		if (copyinstr(ndp->ni_dirp, path, sizeof(path), &copied)) {
++			__atomic_fetch_add(&nx125_copy_errors, 1, __ATOMIC_RELAXED);
++		} else if (strnstr(path, "dyld_shared_cache_", copied)) {
 +			if (strnstr(path, "/System/Cryptexes/OS/", copied)) {
 +				route = 1;
 +			} else if (strnstr(path, "/private/preboot/", copied)) {

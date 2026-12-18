@@ -33,6 +33,7 @@ extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, in
 extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
 extern "C" void nx113_report(char *, int);
 extern "C" void nx120_report(char *, int);
+extern "C" void nx125_live(char *, int);
 extern "C" int nx123_compact(char *, int, unsigned);
 extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *, const char *), void *);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int preflight, int *mountStep,
@@ -870,8 +871,9 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           unsigned previousWait = ~0U;
           unsigned matchedPolls = 0;
           bool released = false;
-          char message[192];
+          char message[mountLogCapacity];
           bool secondSent = false;
+          unsigned livePolls = 0;
           const auto reportDyld = [&](const char *point, unsigned index, bool afterAck) {
             char result[160];
             unsigned retries = afterAck && !matchedPolls ? 20 : 0;
@@ -884,7 +886,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               --retries;
               IOSleep(1);
             }
-            snprintf(message, sizeof(message), "%s %s", point, result);
+            nx125_live(summary, sizeof(summary));
+            snprintf(message, sizeof(message), "%s %s %s", point, result, summary);
             if (afterAck) secondSent = true;
             return !!note(message);
           };
@@ -928,7 +931,13 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               phases[index] = phase;
               nx_pair_ack(index, phase);
             }
-            if (waiting == 3 && ++matchedPolls == 2) {
+            if (waiting == 3) ++matchedPolls;
+            if (secondSent && (++livePolls == 2 || livePolls == 6 || livePolls == 21)) {
+              nx125_live(summary, sizeof(summary));
+              snprintf(message, sizeof(message), "POST_CHECK poll=%u %s", livePolls, summary);
+              if (!note(message)) return;
+            }
+            if (livePolls == 21 || (!secondSent && matchedPolls == 100 && waiting == 3)) {
               sampleThread();
               if (!note("Early PID 1 sample returned")) return;
               nx120_report(summary, sizeof(summary));
