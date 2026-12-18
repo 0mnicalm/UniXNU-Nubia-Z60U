@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,679 @@
+@@ -2607,6 +2747,706 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -826,6 +826,25 @@
 +static int nx113_start = -1, nx113_remap = -1;
 +static unsigned nx113_total, nx113_attempt, nx113_paths;
 +static int nx113_error = -1;
++static struct {
++	uint64_t tid;
++	int start, remap, rc;
++	unsigned ready;
++} nx122_calls[2];
++static unsigned nx122_count;
++void nx122_record(uint64_t, int, int, int);
++void
++nx122_record(uint64_t tid, int start, int remap, int rc)
++{
++	if (__atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE) != 2) return;
++	unsigned index = __atomic_fetch_add(&nx122_count, 1U, __ATOMIC_RELAXED);
++	if (index >= 2) return;
++	nx122_calls[index].tid = tid;
++	nx122_calls[index].start = start;
++	nx122_calls[index].remap = remap;
++	nx122_calls[index].rc = rc;
++	__atomic_store_n(&nx122_calls[index].ready, 1U, __ATOMIC_RELEASE);
++}
 +void nx120_report(char *, int);
 +void
 +nx120_report(char *out, int capacity)
@@ -834,6 +853,14 @@
 +	    __atomic_load_n(&nx112_opens, __ATOMIC_ACQUIRE), __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_checks, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_check_rc, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
++	for (unsigned index = 0; index < 2; ++index) {
++		if (!__atomic_load_n(&nx122_calls[index].ready, __ATOMIC_ACQUIRE)) continue;
++		int used = (int)strlen(out);
++		if (used >= capacity) break;
++		snprintf(out + used, capacity - used, " c%u=%llu/%d/%d/%d", index + 1,
++		    (unsigned long long)nx122_calls[index].tid, nx122_calls[index].start,
++		    nx122_calls[index].remap, nx122_calls[index].rc);
++	}
 +}
 +
 +void nx113_report(char *, int);
@@ -1390,7 +1417,7 @@
  		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */
 --- a/bsd/vm/vm_unix.c
 +++ b/bsd/vm/vm_unix.c
-@@ -2089,8 +2089,28 @@
+@@ -2089,9 +2089,33 @@
   * ENOMEM	shared region is empty
   * EFAULT	bad address for "start_address"
   */
@@ -1398,7 +1425,7 @@
 +nx112_shared_region_check_np(
 +	__unused struct proc                    *p,
 +	struct shared_region_check_np_args      *uap,
-+	__unused int                            *retvalp);
++	__unused int                            *retvalp, int *start_rc, int *auth_rc);
 +
  int
  shared_region_check_np(
@@ -1407,8 +1434,11 @@
 +	__unused int                            *retvalp)
 +{
 +	extern void nx112_vm(int, int);
-+	int rc = nx112_shared_region_check_np(p, uap, retvalp);
++	int start = -1, remap = -1;
++	int rc = nx112_shared_region_check_np(p, uap, retvalp, &start, &remap);
 +	if (proc_pid(p) == 1) {
++		extern void nx122_record(uint64_t, int, int, int);
++		nx122_record(thread_tid(current_thread()), start, remap, rc);
 +		nx112_vm(0, rc);
 +	}
 +	return rc;
@@ -1418,19 +1448,23 @@
 +nx112_shared_region_check_np(
  	__unused struct proc                    *p,
  	struct shared_region_check_np_args      *uap,
- 	__unused int                            *retvalp)
-@@ -2130,6 +2150,10 @@
+-	__unused int                            *retvalp)
++	__unused int                            *retvalp,
++	int *start_rc, int *auth_rc)
+ {
+@@ -2130,6 +2155,11 @@
  		} else {
  			/* retrieve address of its first mapping... */
  			kr = vm_shared_region_start_address(shared_region, &start_address, task);
 +			if (proc_pid(p) == 1) {
 +				extern void nx112_vm(int, int);
++				*start_rc = kr;
 +				nx112_vm(2, kr);
 +			}
  			if (kr != KERN_SUCCESS) {
  				SHARED_REGION_TRACE_ERROR(("shared_region: %p [%d(%s)] "
  				    "check_np(0x%llx) "
-@@ -2144,7 +2168,12 @@
+@@ -2144,7 +2174,13 @@
  				 * Remap any section of the shared library that
  				 * has authenticated pointers into private memory.
  				 */
@@ -1438,6 +1472,7 @@
 +				kern_return_t remap_rc = vm_shared_region_auth_remap(shared_region);
 +				if (proc_pid(p) == 1) {
 +					extern void nx112_vm(int, int);
++					*auth_rc = remap_rc;
 +					nx112_vm(3, remap_rc);
 +				}
 +				if (remap_rc != KERN_SUCCESS) {
