@@ -652,6 +652,8 @@ void nx721j_usb_quiesce_block(IOService *device)
 }
 
 static unsigned completedUsbBlocks;
+static unsigned cacheWatch;
+extern "C" unsigned nx131_watch(unsigned, unsigned, int *);
 
 static IOReturn readUsbBlocks(void *context, UInt64 block, UInt32 count, void *destination)
 {
@@ -661,6 +663,9 @@ static IOReturn readUsbBlocks(void *context, UInt64 block, UInt32 count, void *d
   }
   if (transport->read(block, count, destination)) {
     __atomic_fetch_add(&completedUsbBlocks, count, __ATOMIC_RELAXED);
+    if (block == 2192314 && count == 7 && __atomic_load_n(&cacheWatch, __ATOMIC_ACQUIRE)) {
+      if (!transport->report(0x4e5a0131)) return kIOReturnIOError;
+    }
     return kIOReturnSuccess;
   }
   return transport->online ? kIOReturnIOError : kIOReturnNoDevice;
@@ -897,8 +902,22 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           };
           unsigned lastBlocks = __atomic_load_n(&completedUsbBlocks, __ATOMIC_RELAXED);
           unsigned idlePolls = 0;
+          unsigned mapAck = 0;
+          int mapResult = 0;
+          nx131_watch(1, 0, &mapResult);
+          __atomic_store_n(&cacheWatch, 1U, __ATOMIC_RELEASE);
           for (unsigned poll = 0; poll < 7600; ++poll) {
             IOSleep(poll < 200 ? 10 : (poll < 400 ? 190 : 1000));
+            const unsigned event = nx131_watch(1, 0, &mapResult);
+            if (event > mapAck) {
+              snprintf(message, sizeof(message), "MAP phase=%u rc=%d blocks=%u", event,
+                       mapResult,
+                       __atomic_load_n(&completedUsbBlocks, __ATOMIC_RELAXED));
+              const bool sent = note(message);
+              mapAck = event;
+              nx131_watch(1, mapAck, &mapResult);
+              if (!sent) return;
+            }
             const unsigned worker = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
             if (worker != previous) {
               snprintf(message, sizeof(message), "PAIR_AES worker=%u", worker);
@@ -984,6 +1003,9 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
 #endif
         const int mounted = nx721j_pair_check(outer, inner, summary, sizeof(summary),
             pairOption == 8 ? 2 : (pairOption == 7 ? 1 : 0), observe, context);
+        __atomic_store_n(&cacheWatch, 0U, __ATOMIC_RELEASE);
+        int unusedResult = 0;
+        nx131_watch(0, 0, &unusedResult);
         note(summary);
         if (pairOption == 8) {
           nx113_report(summary, sizeof(summary));

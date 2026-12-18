@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,792 @@
+@@ -2607,6 +2747,818 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -975,12 +975,37 @@
 +	__atomic_store_n(&nx112_gate, 3, __ATOMIC_RELEASE);
 +}
 +
++static unsigned nx131_active, nx131_ack;
++unsigned nx131_watch(unsigned, unsigned, int *);
++unsigned
++nx131_watch(unsigned active, unsigned ack, int *result)
++{
++	__atomic_store_n(&nx131_active, active, __ATOMIC_RELEASE);
++	if (ack) __atomic_store_n(&nx131_ack, ack, __ATOMIC_RELEASE);
++	if (__atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE)) {
++		*result = __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE);
++		return 2;
++	}
++	*result = 0;
++	return __atomic_load_n(&nx124_entries, __ATOMIC_ACQUIRE) ? 1 : 0;
++}
++static void
++nx131_map_event(unsigned phase)
++{
++	struct timespec timeout = { .tv_sec = 0, .tv_nsec = 10000000 };
++	for (unsigned retry = 0; retry < 300; ++retry) {
++		if (!__atomic_load_n(&nx131_active, __ATOMIC_ACQUIRE) ||
++		    __atomic_load_n(&nx131_ack, __ATOMIC_ACQUIRE) >= phase) break;
++		(void)msleep(&nx131_ack, NULL, PVFS, "nx131_map", &timeout);
++	}
++}
 +void
 +nx112_vm(int mapping, int rc)
 +{
 +	if (__atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE) == 2) {
 +		if (mapping == 4) {
 +			__atomic_fetch_add(&nx124_entries, 1U, __ATOMIC_RELEASE);
++			nx131_map_event(1);
 +			return;
 +		}
 +		if (mapping >= 2) {
@@ -989,6 +1014,7 @@
 +		}
 +		__atomic_store_n(mapping ? &nx112_map_rc : &nx112_check_rc, rc, __ATOMIC_RELAXED);
 +		__atomic_fetch_add(mapping ? &nx112_maps : &nx112_checks, 1, __ATOMIC_RELEASE);
++		if (mapping == 1) nx131_map_event(2);
 +	}
 +}
 +int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *, const char *), void *);
