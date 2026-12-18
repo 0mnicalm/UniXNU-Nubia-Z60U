@@ -868,7 +868,8 @@
 +}
 +static unsigned nx125_copy_errors;
 +static struct {
-+	char leaf[33];
++	char suffix[49];
++	unsigned length;
 +	unsigned ready;
 +	int rc;
 +} nx126_files[16];
@@ -876,18 +877,16 @@
 +nx126_capture(unsigned slot, const char *path)
 +{
 +	if (slot >= 16) return;
-+	const char *leaf = path;
-+	for (const char *scan = path; *scan; ++scan) {
-+		if (*scan == '/') leaf = scan + 1;
-+	}
-+	size_t length = strlen(leaf);
-+	if (length > 32) leaf += length - 32;
++	size_t length = strlen(path);
++	nx126_files[slot].length = (unsigned)length;
++	size_t limit = sizeof(nx126_files[slot].suffix) - 1;
++	if (length > limit) path += length - limit;
 +	unsigned used = 0;
-+	while (*leaf && used < 32) {
-+		unsigned char value = *leaf++;
-+		nx126_files[slot].leaf[used++] = value > 32 && value < 127 ? value : '_';
++	while (*path && used < limit) {
++		unsigned char value = *path++;
++		nx126_files[slot].suffix[used++] = value > 32 && value < 127 ? value : '_';
 +	}
-+	nx126_files[slot].leaf[used] = 0;
++	nx126_files[slot].suffix[used] = 0;
 +	__atomic_store_n(&nx126_files[slot].rc, -1, __ATOMIC_RELAXED);
 +	__atomic_store_n(&nx126_files[slot].ready, 1U, __ATOMIC_RELEASE);
 +}
@@ -911,8 +910,9 @@
 +		if (!__atomic_load_n(&nx126_files[slot].ready, __ATOMIC_ACQUIRE)) continue;
 +		int used = (int)strlen(out);
 +		if (used >= capacity) break;
-+		snprintf(out + used, capacity - used, " f%u=%d:%s", slot + 1,
-+		    __atomic_load_n(&nx126_files[slot].rc, __ATOMIC_ACQUIRE), nx126_files[slot].leaf);
++		snprintf(out + used, capacity - used, " f%u=%d/%u:%s", slot + 1,
++		    __atomic_load_n(&nx126_files[slot].rc, __ATOMIC_ACQUIRE),
++		    nx126_files[slot].length, nx126_files[slot].suffix);
 +	}
 +}
 +void nx120_report(char *, int);
