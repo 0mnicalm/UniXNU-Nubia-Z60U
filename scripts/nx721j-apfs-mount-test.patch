@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,706 @@
+@@ -2607,6 +2747,716 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -844,6 +844,16 @@
 +	nx122_calls[index].remap = remap;
 +	nx122_calls[index].rc = rc;
 +	__atomic_store_n(&nx122_calls[index].ready, 1U, __ATOMIC_RELEASE);
++}
++int nx123_compact(char *, int, unsigned);
++int
++nx123_compact(char *out, int capacity, unsigned index)
++{
++	if (index >= 2 || !__atomic_load_n(&nx122_calls[index].ready, __ATOMIC_ACQUIRE)) return 0;
++	snprintf(out, capacity, "c%u=%llu/%d/%d/%d", index + 1,
++	    (unsigned long long)nx122_calls[index].tid, nx122_calls[index].start,
++	    nx122_calls[index].remap, nx122_calls[index].rc);
++	return 1;
 +}
 +void nx120_report(char *, int);
 +void

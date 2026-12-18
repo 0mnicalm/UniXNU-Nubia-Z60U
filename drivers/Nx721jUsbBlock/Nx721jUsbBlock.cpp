@@ -33,6 +33,7 @@ extern "C" int nx721j_usb_apfs_user_thread_sample(char *info, char *stackLog, in
 extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
 extern "C" void nx113_report(char *, int);
 extern "C" void nx120_report(char *, int);
+extern "C" int nx123_compact(char *, int, unsigned);
 extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *, const char *), void *);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int preflight, int *mountStep,
                                              int *readError, int *unmountError,
@@ -870,11 +871,22 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           unsigned matchedPolls = 0;
           bool released = false;
           char message[112];
-          const auto reportDyld = [&](const char *point) {
-            nx120_report(summary, sizeof(summary));
-            char row[mountLogCapacity];
-            const int length = snprintf(row, sizeof(row), "%s %s", point, summary);
-            return length > 0 && length < mountLogCapacity && note(row);
+          bool secondSent = false;
+          const auto reportDyld = [&](const char *point, unsigned index, bool afterAck) {
+            char result[64];
+            unsigned retries = afterAck && !matchedPolls ? 20 : 0;
+            while (!nx123_compact(result, sizeof(result), index)) {
+              if (!retries) {
+                if (afterAck && matchedPolls) return true;
+                snprintf(message, sizeof(message), "%s c%u=pending", point, index + 1);
+                return !!note(message);
+              }
+              --retries;
+              IOSleep(1);
+            }
+            snprintf(message, sizeof(message), "%s %s", point, result);
+            if (afterAck) secondSent = true;
+            return !!note(message);
           };
           for (unsigned poll = 0; poll < 400; ++poll) {
             IOSleep(poll < 200 ? 10 : 190);
@@ -892,11 +904,12 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               snprintf(message, sizeof(message), "PAIR_AES wait=%u", waiting);
               if (!note(message)) return;
               previousWait = waiting;
-              if (waiting == 3 && !reportDyld("PRE_ACK")) return;
+              if (waiting == 3 && !reportDyld("PRE_ACK", 1, false)) return;
               if (waiting >= 2) nx_pair_wait_snapshot(true);
             }
+            if (waiting == 3 && !secondSent && !reportDyld("POST_ACK", 1, true)) return;
             if (!failure && !released && worker == kAesMatchWaiting) {
-              if (!reportDyld("PRE_RELEASE")) {
+              if (!reportDyld("PRE_RELEASE", 0, false)) {
                 __atomic_store_n(&aesMatchGate, kAesGateCancel, __ATOMIC_RELEASE);
                 return;
               }
@@ -916,9 +929,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               nx_pair_ack(index, phase);
             }
             if (waiting == 3 && ++matchedPolls == 2) {
-              if (!reportDyld("POST_ACK")) return;
               sampleThread();
               if (!note("Early PID 1 sample returned")) return;
+              nx120_report(summary, sizeof(summary));
+              if (!note(summary)) return;
             }
             if ((poll == 99 || poll == 199 || poll == 299) && !note("AES monitor active")) return;
           }
