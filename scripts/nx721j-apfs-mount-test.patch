@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,716 @@
+@@ -2607,6 +2747,731 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -826,9 +826,12 @@
 +static int nx113_start = -1, nx113_remap = -1;
 +static unsigned nx113_total, nx113_attempt, nx113_paths;
 +static int nx113_error = -1;
++static unsigned nx124_entries;
 +static struct {
 +	uint64_t tid;
 +	int start, remap, rc;
++	unsigned attempts, paths, entries, maps;
++	int openrc, maprc;
 +	unsigned ready;
 +} nx122_calls[2];
 +static unsigned nx122_count;
@@ -843,6 +846,12 @@
 +	nx122_calls[index].start = start;
 +	nx122_calls[index].remap = remap;
 +	nx122_calls[index].rc = rc;
++	nx122_calls[index].attempts = __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE);
++	nx122_calls[index].paths = __atomic_load_n(&nx113_paths, __ATOMIC_ACQUIRE);
++	nx122_calls[index].openrc = __atomic_load_n(&nx113_error, __ATOMIC_ACQUIRE);
++	nx122_calls[index].entries = __atomic_load_n(&nx124_entries, __ATOMIC_ACQUIRE);
++	nx122_calls[index].maps = __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE);
++	nx122_calls[index].maprc = __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE);
 +	__atomic_store_n(&nx122_calls[index].ready, 1U, __ATOMIC_RELEASE);
 +}
 +int nx123_compact(char *, int, unsigned);
@@ -850,9 +859,11 @@
 +nx123_compact(char *out, int capacity, unsigned index)
 +{
 +	if (index >= 2 || !__atomic_load_n(&nx122_calls[index].ready, __ATOMIC_ACQUIRE)) return 0;
-+	snprintf(out, capacity, "c%u=%llu/%d/%d/%d", index + 1,
++	snprintf(out, capacity, "c%u=%llu/%d/%d/%d o=%u/%x/%d m=%u/%u/%d", index + 1,
 +	    (unsigned long long)nx122_calls[index].tid, nx122_calls[index].start,
-+	    nx122_calls[index].remap, nx122_calls[index].rc);
++	    nx122_calls[index].remap, nx122_calls[index].rc,
++	    nx122_calls[index].attempts, nx122_calls[index].paths, nx122_calls[index].openrc,
++	    nx122_calls[index].entries, nx122_calls[index].maps, nx122_calls[index].maprc);
 +	return 1;
 +}
 +void nx120_report(char *, int);
@@ -907,6 +918,10 @@
 +nx112_vm(int mapping, int rc)
 +{
 +	if (__atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE) == 2) {
++		if (mapping == 4) {
++			__atomic_fetch_add(&nx124_entries, 1U, __ATOMIC_RELEASE);
++			return;
++		}
 +		if (mapping >= 2) {
 +			__atomic_store_n(mapping == 2 ? &nx113_start : &nx113_remap, rc, __ATOMIC_RELEASE);
 +			return;
@@ -1489,7 +1504,7 @@
  					SHARED_REGION_TRACE_ERROR(("shared_region: %p [%d(%s)] "
  					    "check_np(0x%llx) "
  					    "vm_shared_region_auth_remap() failed\n",
-@@ -2885,8 +2914,28 @@
+@@ -2885,8 +2914,29 @@
  #define SLIDE_AMOUNT_MASK ~SIXTEENK_PAGE_MASK
  #endif
  
@@ -1506,6 +1521,7 @@
 +	__unused int                                 *retvalp)
 +{
 +	extern void nx112_vm(int, int);
++	if (proc_pid(p) == 1) nx112_vm(4, 0);
 +	int rc = nx112_shared_region_map_and_slide_2_np(p, uap, retvalp);
 +	if (proc_pid(p) == 1) {
 +		nx112_vm(1, rc);

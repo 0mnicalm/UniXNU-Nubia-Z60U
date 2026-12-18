@@ -870,10 +870,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
           unsigned previousWait = ~0U;
           unsigned matchedPolls = 0;
           bool released = false;
-          char message[112];
+          char message[192];
           bool secondSent = false;
           const auto reportDyld = [&](const char *point, unsigned index, bool afterAck) {
-            char result[64];
+            char result[160];
             unsigned retries = afterAck && !matchedPolls ? 20 : 0;
             while (!nx123_compact(result, sizeof(result), index)) {
               if (!retries) {
