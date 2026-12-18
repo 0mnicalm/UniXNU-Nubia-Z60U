@@ -35,6 +35,7 @@ extern "C" void nx113_report(char *, int);
 extern "C" void nx120_report(char *, int);
 extern "C" void nx125_live(char *, int);
 extern "C" int nx123_compact(char *, int, unsigned);
+extern "C" int nx128_sixth(char *, int);
 extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *, const char *), void *);
 extern "C" int nx721j_usb_apfs_readonly_check(const char *devicePath, int osVolume, int preflight, int *mountStep,
                                              int *readError, int *unmountError,
@@ -907,8 +908,21 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               snprintf(message, sizeof(message), "PAIR_AES wait=%u", waiting);
               if (!note(message)) return;
               previousWait = waiting;
-              if (waiting == 3 && !reportDyld("PRE_ACK", 1, false)) return;
+              if (waiting == 3) {
+                nx128_sixth(summary, sizeof(summary));
+                snprintf(message, sizeof(message), "PRE_ACK %s", summary);
+                if (!note(message)) return;
+              }
               if (waiting >= 2) nx_pair_wait_snapshot(true);
+              if (waiting == 3) {
+                for (unsigned retry = 0; retry < 20; ++retry) {
+                  if (nx128_sixth(summary, sizeof(summary))) break;
+                  IOSleep(1);
+                }
+                nx128_sixth(summary, sizeof(summary));
+                snprintf(message, sizeof(message), "ACK_PATH %s", summary);
+                if (!note(message)) return;
+              }
             }
             if (waiting == 3 && !secondSent && !reportDyld("POST_ACK", 1, true)) return;
             if (!failure && !released && worker == kAesMatchWaiting) {

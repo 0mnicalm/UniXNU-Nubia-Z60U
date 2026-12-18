@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,780 @@
+@@ -2607,6 +2747,792 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -889,6 +889,18 @@
 +	nx126_files[slot].suffix[used] = 0;
 +	__atomic_store_n(&nx126_files[slot].rc, -1, __ATOMIC_RELAXED);
 +	__atomic_store_n(&nx126_files[slot].ready, 1U, __ATOMIC_RELEASE);
++}
++int nx128_sixth(char *, int);
++int
++nx128_sixth(char *out, int capacity)
++{
++	if (!__atomic_load_n(&nx126_files[5].ready, __ATOMIC_ACQUIRE)) {
++		snprintf(out, capacity, "f6=pending n=%u", __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE));
++		return 0;
++	}
++	int rc = __atomic_load_n(&nx126_files[5].rc, __ATOMIC_ACQUIRE);
++	snprintf(out, capacity, "f6=%d/%u:%s", rc, nx126_files[5].length, nx126_files[5].suffix);
++	return rc != -1;
 +}
 +void nx125_live(char *, int);
 +void
