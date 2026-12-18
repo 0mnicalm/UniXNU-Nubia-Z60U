@@ -651,6 +651,8 @@ void nx721j_usb_quiesce_block(IOService *device)
   }
 }
 
+static unsigned completedUsbBlocks;
+
 static IOReturn readUsbBlocks(void *context, UInt64 block, UInt32 count, void *destination)
 {
   auto *transport = static_cast<Nx721jUsbBlockTransport *>(context);
@@ -658,6 +660,7 @@ static IOReturn readUsbBlocks(void *context, UInt64 block, UInt32 count, void *d
     return kIOReturnNoDevice;
   }
   if (transport->read(block, count, destination)) {
+    __atomic_fetch_add(&completedUsbBlocks, count, __ATOMIC_RELAXED);
     return kIOReturnSuccess;
   }
   return transport->online ? kIOReturnIOError : kIOReturnNoDevice;
@@ -892,8 +895,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
             if (afterAck) secondSent = true;
             return !!note(message);
           };
-          for (unsigned poll = 0; poll < 400; ++poll) {
-            IOSleep(poll < 200 ? 10 : 190);
+          unsigned lastBlocks = __atomic_load_n(&completedUsbBlocks, __ATOMIC_RELAXED);
+          unsigned idlePolls = 0;
+          for (unsigned poll = 0; poll < 7600; ++poll) {
+            IOSleep(poll < 200 ? 10 : (poll < 400 ? 190 : 1000));
             const unsigned worker = __atomic_load_n(&aesMatchPhase, __ATOMIC_ACQUIRE);
             if (worker != previous) {
               snprintf(message, sizeof(message), "PAIR_AES worker=%u", worker);
@@ -957,7 +962,18 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               nx120_report(summary, sizeof(summary));
               if (!note(summary)) return;
             }
-            if ((poll == 99 || poll == 199 || poll == 299) && !note("AES monitor active")) return;
+            if (poll >= 399) {
+              const unsigned blocks = __atomic_load_n(&completedUsbBlocks, __ATOMIC_RELAXED);
+              idlePolls = blocks == lastBlocks ? idlePolls + 1 : 0;
+              lastBlocks = blocks;
+            }
+            if ((poll < 400 && poll % 100 == 99) || (poll >= 400 && poll % 15 == 9)) {
+              nx125_live(summary, sizeof(summary));
+              snprintf(message, sizeof(message), "CACHE blocks=%u idle=%u %s",
+                       __atomic_load_n(&completedUsbBlocks, __ATOMIC_RELAXED), idlePolls, summary);
+              if (!note(message)) return;
+            }
+            if (idlePolls >= 60) break;
           }
           note("AES monitor complete");
         };
