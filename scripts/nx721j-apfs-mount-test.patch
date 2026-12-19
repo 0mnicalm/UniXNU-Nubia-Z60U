@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,977 @@
+@@ -2607,6 +2749,981 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1165,13 +1165,17 @@
 +nx151_report(char *out, int capacity)
 +{
 +	if (__atomic_load_n(&nx151_state, __ATOMIC_ACQUIRE) != 2) return 0;
-+	unsigned all = __atomic_load_n(&nx152_total, __ATOMIC_ACQUIRE);
-+	unsigned pid1 = __atomic_load_n(&nx141_attempts, __ATOMIC_ACQUIRE);
++	extern int nx153_exit_snapshot(unsigned *, unsigned *, uint64_t *);
++	unsigned ns = 0, status = 0;
++	uint64_t code = 0;
++	int exited = nx153_exit_snapshot(&ns, &status, &code);
 +	unsigned count = __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE);
-+	int ready = __atomic_load_n(&nx126_files[6].ready, __ATOMIC_ACQUIRE);
-+	int rc = ready ? __atomic_load_n(&nx126_files[6].rc, __ATOMIC_ACQUIRE) : -1;
-+	snprintf(out, capacity, "NEXT all=%u/%u p1=%u/%u n=%u f7=%d:%s", nx152_before, all,
-+	    nx152_pid1, pid1, count, rc, ready ? nx126_files[6].suffix : "-");
++	unsigned checks = __atomic_load_n(&nx112_checks, __ATOMIC_ACQUIRE);
++	unsigned maps = __atomic_load_n(&nx124_entries, __ATOMIC_ACQUIRE);
++	int ready = __atomic_load_n(&nx126_files[7].ready, __ATOMIC_ACQUIRE);
++	int rc = ready ? __atomic_load_n(&nx126_files[7].rc, __ATOMIC_ACQUIRE) : -1;
++	snprintf(out, capacity, "STEP x=%d/%u/%llu/%x c=%u m=%u n=%u f8=%d:%s", exited, ns,
++	    (unsigned long long)code, status, checks, maps, count, rc, ready ? nx126_files[7].suffix : "-");
 +	return 1;
 +}
 +int nx147_open_status(unsigned *, unsigned *);
@@ -1440,7 +1444,7 @@
  }
  
  int
-@@ -4578,8 +5528,53 @@
+@@ -4578,8 +5532,53 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1494,7 +1498,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5775,19 @@
+@@ -4836,6 +5779,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1514,7 +1518,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15463,7 @@
+@@ -14511,7 +15467,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),

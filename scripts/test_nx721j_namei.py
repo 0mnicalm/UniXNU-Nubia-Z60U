@@ -8,6 +8,12 @@ headers=r"""
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdint.h>
+static unsigned nx112_checks=2, nx124_entries, exited;
+int nx153_exit_snapshot(unsigned *ns,unsigned *status,uint64_t *code){
+    if(!exited)return 0;
+    *ns=6; *status=0x10; *code=1; return 1;
+}
 static int rc6=-1;
 typedef void *mount_t, *vnode_t, *vfs_context_t;
 #define NULLVP NULL
@@ -88,12 +94,12 @@ int main(void){
     nx144_report(msg,sizeof(msg),0);
     assert(puts_count==2);
     assert(!strcmp(nx151_msg,"VIEW std=0 pre=2 alias=-2 graft=0 gate=2 rc=2"));
-    assert(!strcmp(msg,"NEXT all=1/1 p1=0/0 n=6 f7=-1:-"));
-    nx113_total=7; nx152_total=2; nx141_attempts=1;
-    nx126_files[6].ready=1; nx126_files[6].rc=2;
-    strcpy(nx126_files[6].suffix,"/test");
+    assert(!strcmp(msg,"STEP x=0/0/0/0 c=2 m=0 n=6 f8=-1:-"));
+    nx113_total=8; exited=1; nx152_total=2; nx141_attempts=1;
+    nx126_files[7].ready=1; nx126_files[7].rc=2;
+    strcpy(nx126_files[7].suffix,"/test");
     nx144_report(msg,sizeof(msg),0);
-    assert(!strcmp(msg,"NEXT all=1/2 p1=0/1 n=7 f7=2:/test"));
+    assert(!strcmp(msg,"STEP x=1/6/1/10 c=2 m=0 n=8 f8=2:/test"));
 }
 """
 with tempfile.TemporaryDirectory() as tmp:

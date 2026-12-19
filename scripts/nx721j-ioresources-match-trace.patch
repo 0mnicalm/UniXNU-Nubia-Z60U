@@ -691,7 +691,7 @@ index 808e034..10688d3 100644
  }
  
  struct IOServiceMatchContext {
-@@ -6675,6 +7064,228 @@ enum {
+@@ -6675,6 +7064,246 @@ enum {
  static uint64_t nx721j_aes_wait_tid;
  static uintptr_t nx721j_aes_wait_caller;
  static unsigned nx721j_aes_wait_phase;
@@ -746,9 +746,27 @@ index 808e034..10688d3 100644
 +	nx721j_diag_emit(3, 0, caller, 0, 0);
 +}
 +
++static unsigned nx153_state, nx153_ns, nx153_status;
++static uint64_t nx153_code;
++extern "C" int
++nx153_exit_snapshot(unsigned *ns, unsigned *status, uint64_t *code)
++{
++	if (__atomic_load_n(&nx153_state, __ATOMIC_ACQUIRE) != 2) return 0;
++	*ns = nx153_ns;
++	*status = nx153_status;
++	*code = nx153_code;
++	return 1;
++}
 +extern "C" void
 +nx721j_diag_exit(uint32_t pid, uint32_t flags, uint32_t status, uint32_t ns, uint64_t subcode)
 +{
++	unsigned empty = 0;
++	if (pid == 1 && __atomic_compare_exchange_n(&nx153_state, &empty, 1U, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
++		nx153_ns = ns;
++		nx153_status = status;
++		nx153_code = subcode;
++		__atomic_store_n(&nx153_state, 2U, __ATOMIC_RELEASE);
++	}
 +	// The fixed record precedes any optional dyld text fragments.
 +	nx721j_diag_emit(9, pid, ((uint64_t)flags << 32) | status, ns, subcode);
 +}
@@ -920,7 +938,7 @@ index 808e034..10688d3 100644
  
  static int
  nx721j_matched_service(const char *name)
-@@ -6728,6 +7268,16 @@ IOService::waitForMatchingService( OSDictionary * matching,
+@@ -6728,6 +7286,16 @@ IOService::waitForMatchingService( OSDictionary * matching,
  	if (record) {
  		os_atomic_store(&nx721j_aes_wait_phase,
  		    result ? kNx721jAesWaitMatched : kNx721jAesWaitNoMatch, release);
