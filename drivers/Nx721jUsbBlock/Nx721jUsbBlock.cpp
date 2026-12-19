@@ -1002,7 +1002,15 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 }
                 nx128_sixth(summary, sizeof(summary));
                 snprintf(message, sizeof(message), "ACK_PATH %s", summary);
+                // Capture the first pathname results even if POST_ACK never arrives.
+                // Keep the original ACK_PATH intact in message while reusing summary.
+                nx144_report(summary, sizeof(summary), 0);
+                if (!note(summary)) return;
                 if (!note(message)) return;
+                nx141_report(summary, sizeof(summary), 0);
+                if (!note(summary)) return;
+                nx143_report(summary, sizeof(summary), 0);
+                if (!note(summary)) return;
               }
             }
             if (waiting == 3 && !secondSent && !reportDyld("POST_ACK", 1, true)) return;
