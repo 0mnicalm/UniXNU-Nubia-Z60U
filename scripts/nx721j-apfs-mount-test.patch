@@ -106,7 +106,7 @@
  #include <sys/uio_internal.h>
  #include <kern/kalloc.h>
  #include <sys/mman.h>
-@@ -194,9 +196,81 @@
+@@ -194,9 +196,123 @@
      user_addr_t bufp, int *sizep, boolean_t is_64_bit,
      boolean_t partial_copy);
  static int fsync_common(proc_t p, struct fsync_args *uap, int flags);
@@ -434,7 +434,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,876 @@
+@@ -2607,6 +2747,880 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
