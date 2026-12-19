@@ -1,18 +1,17 @@
 --- a/bsd/kern/tty.c
 +++ b/bsd/kern/tty.c
-@@ -2451,3 +2451,47 @@
+@@ -2451,3 +2451,61 @@
 +extern struct tty *km_tty[1];
 +static unsigned nx134_chunks;
 +static int nx134_result = -1;
-+static unsigned nx134_done;
++static unsigned nx134_done, nx135_stages;
 +
-+int nx134_console_result(unsigned *chunks, unsigned finish);
++int nx135_console_result(unsigned *chunks, unsigned *stages);
 +int
-+nx134_console_result(unsigned *chunks, unsigned finish)
++nx135_console_result(unsigned *chunks, unsigned *stages)
 +{
-+	if (finish) {
-+		__atomic_store_n(&nx134_done, 1U, __ATOMIC_RELEASE);
-+	}
++	__atomic_store_n(&nx134_done, 1U, __ATOMIC_RELEASE);
++	*stages = __atomic_load_n(&nx135_stages, __ATOMIC_ACQUIRE);
 +	*chunks = __atomic_load_n(&nx134_chunks, __ATOMIC_ACQUIRE);
 +	return __atomic_load_n(&nx134_result, __ATOMIC_ACQUIRE);
 +}
@@ -22,10 +21,27 @@
 +{
 +	static const char prefix[] = "ignite() returned ";
 +	static unsigned matched, digits, value;
++	static const char *const labels[] = {
++		"libignition: ", "ignition sequence complete", "ignition failed:",
++		"ignition boot failed:", "opened shared cache directory:",
++		"shared cache not found:", "failed to open shared cache:",
++		"ignition disabled", "ignition partially disabled",
++	};
++	static unsigned offsets[sizeof(labels) / sizeof(labels[0])];
 +
 +	__atomic_fetch_add(&nx134_chunks, 1U, __ATOMIC_RELAXED);
 +	for (int index = 0; index < length; ++index) {
 +		char ch = data[index];
++		for (unsigned slot = 0; slot < sizeof(labels) / sizeof(labels[0]); ++slot) {
++			const char *label = labels[slot];
++			unsigned pos = offsets[slot];
++			pos = label[pos] == ch ? pos + 1 : (unsigned)(ch == label[0]);
++			if (label[pos] == '\0') {
++				__atomic_fetch_or(&nx135_stages, 1U << slot, __ATOMIC_RELEASE);
++				pos = 0;
++			}
++			offsets[slot] = pos;
++		}
 +		if (matched < sizeof(prefix) - 1) {
 +			matched = ch == prefix[matched] ? matched + 1 : (unsigned)(ch == prefix[0]);
 +			continue;
@@ -37,8 +53,6 @@
 +		}
 +		if (digits && (ch == '\n' || ch == '\r')) {
 +			__atomic_store_n(&nx134_result, (int)value, __ATOMIC_RELEASE);
-+			__atomic_store_n(&nx134_done, 1U, __ATOMIC_RELEASE);
-+			return;
 +		}
 +		matched = (unsigned)(ch == prefix[0]);
 +		digits = value = 0;
@@ -48,7 +62,7 @@
  /*
   * ttwrite (LDISC)
   *
-@@ -2556,7 +2600,11 @@
+@@ -2556,7 +2614,11 @@
  			error = uiomove(cp, cc, uio);
  			if (error) {
  				cc = 0;

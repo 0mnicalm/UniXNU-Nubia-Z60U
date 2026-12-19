@@ -655,7 +655,7 @@ static unsigned completedUsbBlocks;
 static unsigned cacheWatch;
 extern "C" unsigned nx131_watch(unsigned, unsigned, int *);
 extern "C" unsigned nx132_map_site(int *);
-extern "C" int nx134_console_result(unsigned *, unsigned);
+extern "C" int nx135_console_result(unsigned *, unsigned *);
 
 static IOReturn readUsbBlocks(void *context, UInt64 block, UInt32 count, void *destination)
 {
@@ -981,8 +981,9 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
             }
             if (livePolls == 21 || (!secondSent && matchedPolls == 100 && waiting == 3)) {
               unsigned chunks = 0;
-              const int ignition = nx134_console_result(&chunks, 1);
-              snprintf(message, sizeof(message), "PID1_CONSOLE chunks=%u ignite_rc=%d", chunks, ignition);
+              unsigned stages = 0;
+              const int ignition = nx135_console_result(&chunks, &stages);
+              snprintf(message, sizeof(message), "PID1_CONSOLE chunks=%u ignite_rc=%d stages=%u", chunks, ignition, stages);
               if (!note(message)) return;
               sampleThread();
               if (!note("Early PID 1 sample returned")) return;
