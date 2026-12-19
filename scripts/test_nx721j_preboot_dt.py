@@ -3,6 +3,7 @@ import subprocess, tempfile
 from pathlib import Path
 
 source=(Path(__file__).resolve().parents[1]/"drivers/Nx721jUsbBlock/Nx721jUsbBlock.cpp").read_text()
+assert '#include <IOKit/IODeviceTreeSupport.h>' in source
 a=source.index("    const char *ids[]")
 b=source.index("    const auto matches",a)
 c=source.index("    const auto prebootSample")
