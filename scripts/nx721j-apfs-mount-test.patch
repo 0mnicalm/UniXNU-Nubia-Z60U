@@ -1953,3 +1953,85 @@
  	struct proc                                  *p,
  	struct shared_region_map_and_slide_2_np_args *uap,
  	__unused int                                 *retvalp)
+--- a/bsd/kern/kern_sysctl.c
++++ b/bsd/kern/kern_sysctl.c
+@@ -2182,6 +2182,39 @@
+     CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_LOCKED,
+     &macosversion[0], MACOS_VERS_LEN, "The currently running macOS build version");
+ #endif
++
++/* PID 1 only. Each cell holds a completion count and the last errno. */
++static unsigned nx143_cells[5];
++static void
++nx143_record(struct sysctl_req *req, unsigned index, int error)
++{
++	if (!req->p || proc_getpid(req->p) != 1 || index >= 5) return;
++	unsigned prev = __atomic_load_n(&nx143_cells[index], __ATOMIC_RELAXED);
++	unsigned next;
++	do {
++		unsigned count = prev >> 16;
++		if (count < 65535U) ++count;
++		next = (count << 16) | ((unsigned)error & 65535U);
++	} while (!__atomic_compare_exchange_n(&nx143_cells[index], &prev, next, 0,
++	    __ATOMIC_RELEASE, __ATOMIC_RELAXED));
++}
++
++void nx143_report(char *, int, unsigned);
++void
++nx143_report(char *out, int size, unsigned stage)
++{
++	if (size <= 0) return;
++	unsigned counts[5];
++	int errors[5];
++	for (unsigned i = 0; i < 5; ++i) {
++		unsigned sample = __atomic_load_n(&nx143_cells[i], __ATOMIC_ACQUIRE);
++		counts[i] = sample >> 16;
++		errors[i] = counts[i] ? (int)(sample & 65535U) : -1;
++	}
++	snprintf(out, size, "PID1_SYSCTL stage=%u args=%u/%d boot=%u/%d preboot=%u/%d group=%u/%d objects=%u/%d",
++	    stage, counts[0], errors[0], counts[1], errors[1], counts[2], errors[2],
++	    counts[3], errors[3], counts[4], errors[4]);
++}
+ 
+ STATIC int
+ sysctl_sysctl_bootargs
+@@ -2192,6 +2225,7 @@
+ 
+ 	strlcpy(buf, PE_boot_args(), BOOT_LINE_LENGTH);
+ 	error = sysctl_io_string(req, buf, BOOT_LINE_LENGTH, 0, NULL);
++	nx143_record(req, 0, error);
+ 	return error;
+ }
+ 
+@@ -2869,6 +2903,7 @@
+ 	}
+ 
+ out:
++	nx143_record(req, 1, error);
+ 	return error;
+ }
+ 
+@@ -2895,6 +2930,7 @@
+ 		}
+ 	}
+ 
++	nx143_record(req, 2, error);
+ 	return error;
+ }
+ 
+@@ -2932,6 +2968,7 @@
+ 		}
+ 	}
+ 
++	nx143_record(req, 3, error);
+ 	return error;
+ }
+ 
+@@ -3001,6 +3038,7 @@
+ 		error = sysctl_io_string(req, (char *)boot_manifest_hash, 0, 0, NULL);
+ 	}
+ #endif
++	nx143_record(req, 4, error);
+ 	return error;
+ }
+ 
