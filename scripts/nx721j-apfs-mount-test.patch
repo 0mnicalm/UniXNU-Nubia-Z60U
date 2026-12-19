@@ -207,6 +207,74 @@
  
  	zfree(ZV_NAMEI, cn.cn_pnbuf);
  	vnode_put(pvp);
+@@ -672,6 +672,28 @@
+ 
+ #define GRAFTDMG_ENTITLEMENT  "com.apple.private.vfs.graftdmg"
+ 
++static unsigned nx141_attempts, nx141_finished, nx141_success;
++static int nx141_last = -1;
++static void
++nx141_done(int error)
++{
++	__atomic_store_n(&nx141_last, error, __ATOMIC_RELEASE);
++	if (!error) __atomic_fetch_add(&nx141_success, 1U, __ATOMIC_RELEASE);
++	__atomic_fetch_add(&nx141_finished, 1U, __ATOMIC_RELEASE);
++}
++
++void nx141_report(char *, int, unsigned);
++void
++nx141_report(char *out, int size, unsigned stage)
++{
++	if (size <= 0) return;
++	unsigned finished = __atomic_load_n(&nx141_finished, __ATOMIC_ACQUIRE);
++	snprintf(out, size, "PID1_GRAFT stage=%u calls=%u finished=%u ok=%u last=%d", stage,
++	    __atomic_load_n(&nx141_attempts, __ATOMIC_ACQUIRE), finished,
++	    __atomic_load_n(&nx141_success, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx141_last, __ATOMIC_ACQUIRE));
++}
++
+ /*
+  * Graft a cryptex disk image (via FD) onto the appropriate mount-point
+  * { int graftdmg(int dmg_fd, const char *mountdir, uint32_t graft_type, graftdmg_args_un *gda); }
+@@ -679,6 +701,8 @@
+ int
+ graftdmg(__unused proc_t p, struct graftdmg_args *uap, __unused int32_t *retval)
+ {
++	const int observe_pid1 = proc_pid(p) == 1;
++	if (observe_pid1) __atomic_fetch_add(&nx141_attempts, 1U, __ATOMIC_RELEASE);
+ 	int ua_dmgfd = uap->dmg_fd;
+ 	user_addr_t ua_mountdir = uap->mountdir;
+ 	uint32_t ua_grafttype = uap->graft_type;
+@@ -694,11 +718,13 @@
+ 	vfs_context_t ctx = vfs_context_current();
+ 
+ 	if (!IOTaskHasEntitlement(vfs_context_task(ctx), GRAFTDMG_ENTITLEMENT)) {
++		if (observe_pid1) nx141_done(EPERM);
+ 		return EPERM;
+ 	}
+ 
+ 	error = copyin(ua_graftargs, &kern_gda, sizeof(graftdmg_args_un));
+ 	if (error) {
++		if (observe_pid1) nx141_done(error);
+ 		return error;
+ 	}
+ 
+@@ -710,6 +736,7 @@
+ 
+ 		error = namei(&nd);
+ 		if (error) {
++			if (observe_pid1) nx141_done(error);
+ 			return error;
+ 		}
+ 		mounton_vp = nd.ni_vp;
+@@ -741,6 +768,7 @@
+ 		nameidone(&nd);
+ 	}
+ 
++	if (observe_pid1) nx141_done(error);
+ 	return error;
+ }
+ 
 @@ -953,7 +1027,11 @@
  	}
  

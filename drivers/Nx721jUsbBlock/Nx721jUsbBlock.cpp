@@ -655,6 +655,7 @@ static unsigned completedUsbBlocks;
 static unsigned cacheWatch;
 extern "C" unsigned nx131_watch(unsigned, unsigned, int *);
 extern "C" unsigned nx132_map_site(int *);
+extern "C" void nx141_report(char *, int, unsigned);
 extern "C" void nx140_sources_report(char *, int);
 extern "C" int nx135_console_result(unsigned *, unsigned *);
 
@@ -923,6 +924,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 nx140_sources_report(summary, sizeof(summary));
                 if (summary[0]) sent = note(summary);
               }
+              if (sent && event == 2) {
+                nx141_report(summary, sizeof(summary), 2);
+                sent = note(summary);
+              }
               mapAck = event;
               nx131_watch(1, mapAck, &mapResult);
               if (!sent) return;
@@ -992,6 +997,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               if (!note(message)) return;
               sampleThread();
               if (!note("Early PID 1 sample returned")) return;
+              nx141_report(summary, sizeof(summary), 1);
+              if (!note(summary)) return;
               nx120_report(summary, sizeof(summary));
               if (!note(summary)) return;
             }
