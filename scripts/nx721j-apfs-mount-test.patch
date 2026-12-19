@@ -392,7 +392,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,867 @@
+@@ -2607,6 +2747,876 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -919,6 +919,8 @@
 +
 +static mount_t nx137_os, nx137_system;
 +static int nx137_identity = -1;
++static char nx138_from[48];
++static unsigned nx138_state;
 +
 +static void
 +nx137_snapshot(proc_t process, vnode_t file)
@@ -942,6 +944,11 @@
 +	}
 +	mount_t root_mount = vnode_mount(root);
 +	mount_t file_mount = vnode_mount(file);
++	unsigned empty = 0;
++	if (root_mount && __atomic_compare_exchange_n(&nx138_state, &empty, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
++		strlcpy(nx138_from, root_mount->mnt_vfsstat.f_mntfromname, sizeof(nx138_from));
++		__atomic_store_n(&nx138_state, 2, __ATOMIC_RELEASE);
++	}
 +	int result = global | ((root_mount == os) << 1) | ((root_mount == system) << 2) |
 +	    ((file_mount == os) << 3) | ((file_mount == system) << 4) | ((root_mount == file_mount) << 5);
 +	vnode_put(root);
@@ -1059,8 +1066,10 @@
 +void
 +nx120_report(char *out, int capacity)
 +{
-+	snprintf(out, capacity, "EARLY_DYLD mounts=%d opens=%u attempts=%u checks=%u checkrc=%d maps=%u maprc=%d",
++	const char *from = __atomic_load_n(&nx138_state, __ATOMIC_ACQUIRE) == 2 ? nx138_from : "pending";
++	snprintf(out, capacity, "EARLY_DYLD mounts=%d root_from=%s opens=%u attempts=%u checks=%u checkrc=%d maps=%u maprc=%d",
 +	    __atomic_load_n(&nx137_identity, __ATOMIC_ACQUIRE),
++	    from[0] ? from : "empty",
 +	    __atomic_load_n(&nx112_opens, __ATOMIC_ACQUIRE), __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_checks, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_check_rc, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
