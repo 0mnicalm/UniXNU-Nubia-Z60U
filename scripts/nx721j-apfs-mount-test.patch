@@ -460,7 +460,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,913 @@
+@@ -2607,6 +2747,932 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -986,6 +986,12 @@
 +}
 +
 +static mount_t nx137_os, nx137_system;
++int nx150_live(void);
++int
++nx150_live(void)
++{
++	return __atomic_load_n(&nx137_system, __ATOMIC_ACQUIRE) != NULL;
++}
 +static int nx137_identity = -1;
 +/* Publish only the first PID 1 rejection. No vnode references escape. */
 +static unsigned nx140_state;
@@ -1304,6 +1310,19 @@
 +					snprintf(report, sizeof(report), "PREBOOT lookup=%d parent_inner=%d cache_inner=%d",
 +					    lookup, parent_inner, !direct && vnode_mount(a) == inner);
 +					observe(context, report);
++					vnode_t standard = NULLVP, preboot = NULLVP;
++					int se = vnode_lookup("/System/Library/Caches", 0, &standard, ctx);
++					int pe = vnode_lookup("/private/preboot/Cryptexes/OS/System/Library/Caches", 0, &preboot, ctx);
++					mount_t sm = se ? NULL : vnode_mount(standard);
++					mount_t pm = pe ? NULL : vnode_mount(preboot);
++					int sc = !sm ? -1 : sm == inner ? 2 : sm == outer ? 1 : 0;
++					int pc = !pm ? -1 : pm == inner ? 2 : pm == outer ? 1 : 0;
++					snprintf(report, sizeof(report), "PARENT std=%d/%d pre=%d/%d same=%d src=%.28s",
++					    se, sc, pe, pc, se || pe ? -1 : standard == preboot,
++					    sm ? sm->mnt_vfsstat.f_mntfromname : "-");
++					if (!pe) vnode_put(preboot);
++					if (!se) vnode_put(standard);
++					observe(context, report);
 +				}
 +				if (!alias) { vnode_put(b); }
 +				if (!direct) { vnode_put(a); }
@@ -1374,7 +1393,7 @@
  }
  
  int
-@@ -4578,8 +5462,50 @@
+@@ -4578,8 +5481,50 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1425,7 +1444,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5706,19 @@
+@@ -4836,6 +5725,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1445,7 +1464,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15394,7 @@
+@@ -14511,7 +15413,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
@@ -2046,11 +2065,12 @@
  
 --- a/bsd/vfs/vfs_lookup.c
 +++ b/bsd/vfs/vfs_lookup.c
-@@ -125,6 +125,97 @@
+@@ -125,6 +125,98 @@
  static int              lookup_handle_rsrc_fork(vnode_t dp, struct nameidata *ndp, struct componentname *cnp, int wantparent, vfs_context_t ctx);
  #endif
  
 +/* Only categories of copied user paths, never the pathname or vnode. */
++static int nx150_at_error = -1;
 +static unsigned nx149_part;
 +static const char nx149_path[] = "/System/Library/Caches/com.apple.dyld/";
 +static unsigned
@@ -2124,7 +2144,7 @@
 +		unsigned d = __atomic_load_n(&nx144_result[4], __ATOMIC_ACQUIRE);
 +		unsigned f = __atomic_load_n(&nx144_result[5], __ATOMIC_ACQUIRE);
 +		unsigned part = __atomic_load_n(&nx149_part, __ATOMIC_ACQUIRE);
-+		snprintf(out, capacity, "LOOK2 s=%u part=%u/%u f6=%d dir=%u/%d file=%u/%d", part >> 24, (part >> 16) & 255U, part & 65535U, rc,
++		snprintf(out, capacity, "LOOK3 live=%d s=%u part=%u/%u f6=%d dir=%u/%d file=%u/%d", __atomic_load_n(&nx150_at_error, __ATOMIC_ACQUIRE), part >> 24, (part >> 16) & 255U, part & 65535U, rc,
 +		    d >> 16, d >> 16 ? (int)(d & 65535U) : -1,
 +		    f >> 16, f >> 16 ? (int)(f & 65535U) : -1);
 +		return;
@@ -2144,7 +2164,7 @@
  extern lck_rw_t rootvnode_rw_lock;
  
  /*
-@@ -165,6 +256,7 @@
+@@ -165,6 +257,7 @@
  int
  namei(struct nameidata *ndp)
  {
@@ -2152,7 +2172,7 @@
  	struct vnode *dp;       /* the directory we are searching */
  	struct vnode *usedvp = ndp->ni_dvp;  /* store pointer to vp in case we must loop due to
  	                                      *                                          heavy vnode pressure */
-@@ -260,6 +352,11 @@
+@@ -260,6 +353,11 @@
  		goto error_out;
  	}
  	assert(bytes_copied <= MAXPATHLEN);
@@ -2164,17 +2184,19 @@
  	ndp->ni_pathlen = (u_int)bytes_copied;
  	bytes_copied = 0;
  
-@@ -460,6 +557,9 @@
+@@ -460,6 +558,11 @@
  
  		if ((error = lookup(ndp))) {
 +			if (nx144_slot == 4) {
++				extern int nx150_live(void);
++				__atomic_store_n(&nx150_at_error, nx150_live(), __ATOMIC_RELEASE);
 +				nx149_capture(nx149_match, cnp->cn_pnbuf, cnp->cn_nameptr, cnp->cn_namelen);
 +			}
  			goto error_out;
  		}
  
  		/*
-@@ -490,6 +590,7 @@
+@@ -490,6 +593,7 @@
  				}
  			}
  
@@ -2182,7 +2204,7 @@
  			return 0;
  		}
  
-@@ -597,6 +698,7 @@
+@@ -597,6 +701,7 @@
  	}
  
  
