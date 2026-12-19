@@ -1,3 +1,65 @@
+--- a/bsd/kern/tty.c
++++ b/bsd/kern/tty.c
+@@ -2451,3 +2451,47 @@
++extern struct tty *km_tty[1];
++static unsigned nx134_chunks;
++static int nx134_result = -1;
++static unsigned nx134_done;
++
++int nx134_console_result(unsigned *chunks, unsigned finish);
++int
++nx134_console_result(unsigned *chunks, unsigned finish)
++{
++	if (finish) {
++		__atomic_store_n(&nx134_done, 1U, __ATOMIC_RELEASE);
++	}
++	*chunks = __atomic_load_n(&nx134_chunks, __ATOMIC_ACQUIRE);
++	return __atomic_load_n(&nx134_result, __ATOMIC_ACQUIRE);
++}
++
++static void
++nx134_console_feed(const char *data, int length)
++{
++	static const char prefix[] = "ignite() returned ";
++	static unsigned matched, digits, value;
++
++	__atomic_fetch_add(&nx134_chunks, 1U, __ATOMIC_RELAXED);
++	for (int index = 0; index < length; ++index) {
++		char ch = data[index];
++		if (matched < sizeof(prefix) - 1) {
++			matched = ch == prefix[matched] ? matched + 1 : (unsigned)(ch == prefix[0]);
++			continue;
++		}
++		if (ch >= '0' && ch <= '9' && digits < 5) {
++			value = value * 10 + (unsigned)(ch - '0');
++			++digits;
++			continue;
++		}
++		if (digits && (ch == '\n' || ch == '\r')) {
++			__atomic_store_n(&nx134_result, (int)value, __ATOMIC_RELEASE);
++			__atomic_store_n(&nx134_done, 1U, __ATOMIC_RELEASE);
++			return;
++		}
++		matched = (unsigned)(ch == prefix[0]);
++		digits = value = 0;
++	}
++}
++
+ /*
+  * ttwrite (LDISC)
+  *
+@@ -2556,7 +2600,11 @@
+ 			error = uiomove(cp, cc, uio);
+ 			if (error) {
+ 				cc = 0;
+ 				break;
+ 			}
++			if (!__atomic_load_n(&nx134_done, __ATOMIC_ACQUIRE) &&
++			    tp == km_tty[0] && proc_pid(p) == 1) {
++				nx134_console_feed(cp, cc);
++			}
+ 		}
+ 		/*
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
 @@ -82,6 +82,8 @@
