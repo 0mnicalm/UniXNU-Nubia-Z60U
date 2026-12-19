@@ -1,0 +1,50 @@
+from pathlib import Path
+import tempfile, subprocess
+s=(Path(__file__).resolve().parents[1]/"drivers/Nx721jUsbBlock/Nx721jUsbBlock.cpp").read_text()
+fragment=s[s.index("                // Preserve ACK_PATH"):s.index("                nx141_report(summary, sizeof(summary), 0);")]
+test=r"""
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+static constexpr int mountLogCapacity=240;
+static int samples, checks, delay, sent, failAt;
+static bool pending;
+static char logs[6][240];
+static bool note(const char *line) {
+    strcpy(logs[sent++],line);
+    return sent!=failAt;
+}
+static bool nx123_compact(char *out, int size, unsigned index) {
+    assert(index==1);
+    if (++checks==1 && pending) return false;
+    snprintf(out,size,"c2=198/1/-1/12");
+    return true;
+}
+static void nx144_report(char *out,int size,unsigned stage) {
+    assert(!stage && sent>0);
+    snprintf(out,size,"STEP %d",++samples);
+}
+static void IOSleep(int ms){assert(samples==1);delay+=ms;}
+static void run(){
+    char message[240]="ACK_PATH original",summary[240];
+""" + fragment + r"""
+}
+int main(){
+    for(int i=0;i<2;i++){
+        samples=checks=delay=sent=0; pending=i; run();
+        assert(sent==4+i && delay==1);
+        if(i)assert(!strcmp(logs[0],"c2=pending"));
+        assert(!strcmp(logs[i],"c2=198/1/-1/12"));
+        assert(!strcmp(logs[i+1],"STEP 1"));
+        assert(!strcmp(logs[i+2],"LATE STEP 2"));
+        assert(!strcmp(logs[i+3],"ACK_PATH original"));
+    }
+    sent=samples=delay=0;failAt=1;run();
+    assert(sent==1 && !samples && !delay);
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    exe=d+"/test"
+    subprocess.run(["clang++-18","-x","c++","-std=c++17","-Wall","-Werror","-o",exe,"-"],input=test,text=True,check=True)
+    subprocess.run([exe],check=True)
+print("ACK order PASS")

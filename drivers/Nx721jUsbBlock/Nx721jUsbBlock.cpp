@@ -1002,10 +1002,21 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 }
                 nx128_sixth(summary, sizeof(summary));
                 snprintf(message, sizeof(message), "ACK_PATH %s", summary);
-                // Capture the first pathname results even if POST_ACK never arrives.
-                // Keep the original ACK_PATH intact in message while reusing summary.
+                // Preserve ACK_PATH in message. Sample exit state only after the
+                // second shared-region result has crossed the USB transport.
+                char check[160];
+                bool haveCheck = nx123_compact(check, sizeof(check), 1);
+                if (!note(haveCheck ? check : "c2=pending")) return;
+                if (!haveCheck && nx123_compact(check, sizeof(check), 1)) {
+                  if (!note(check)) return;
+                }
                 nx144_report(summary, sizeof(summary), 0);
                 if (!note(summary)) return;
+                IOSleep(1);
+                nx144_report(summary, sizeof(summary), 0);
+                char late[mountLogCapacity];
+                snprintf(late, sizeof(late), "LATE %s", summary);
+                if (!note(late)) return;
                 if (!note(message)) return;
                 nx141_report(summary, sizeof(summary), 0);
                 if (!note(summary)) return;
