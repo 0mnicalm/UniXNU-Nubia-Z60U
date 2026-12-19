@@ -295,7 +295,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,818 @@
+@@ -2607,6 +2747,831 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1049,6 +1049,19 @@
 +				if (!direct && !alias) {
 +					same = (a == b && vnode_mount(a) == inner && vnode_vtype(a) == VREG);
 +				}
++				if (observe && cryptex == 2) {
++					vnode_t parent = NULLVP;
++					int lookup = vnode_lookup("/private/preboot/Cryptexes", 0, &parent, ctx);
++					int parent_inner = -1;
++					if (!lookup) {
++						parent_inner = vnode_mount(parent) == inner;
++						vnode_put(parent);
++					}
++					char report[96];
++					snprintf(report, sizeof(report), "PREBOOT lookup=%d parent_inner=%d cache_inner=%d",
++					    lookup, parent_inner, !direct && vnode_mount(a) == inner);
++					observe(context, report);
++				}
 +				if (!alias) { vnode_put(b); }
 +				if (!direct) { vnode_put(a); }
 +			}
@@ -1536,15 +1549,17 @@
  		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */
 --- a/bsd/vm/vm_unix.c
 +++ b/bsd/vm/vm_unix.c
-@@ -2089,9 +2089,40 @@
+@@ -2089,9 +2089,42 @@
   * ENOMEM	shared region is empty
   * EFAULT	bad address for "start_address"
   */
 +static unsigned nx132_site;
-+unsigned nx132_map_site(void);
++static int nx133_lookup = -1;
++unsigned nx132_map_site(int *);
 +unsigned
-+nx132_map_site(void)
++nx132_map_site(int *lookup)
 +{
++	*lookup = __atomic_load_n(&nx133_lookup, __ATOMIC_ACQUIRE);
 +	return __atomic_load_n(&nx132_site, __ATOMIC_ACQUIRE);
 +}
 +static int
@@ -1633,11 +1648,14 @@
 +				if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2549U, __ATOMIC_RELEASE);
  				error = EPERM;
  				goto done;
-@@ -2573,5 +2613,6 @@
+@@ -2573,5 +2615,9 @@
  					proc_getpid(p), p->p_comm,
  					(void *)VM_KERNEL_ADDRPERM(srfmp->vp),
  					srfmp->vp->v_name));
-+				if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2576U, __ATOMIC_RELEASE);
++				if (proc_pid(p) == 1) {
++					__atomic_store_n(&nx133_lookup, error, __ATOMIC_RELEASE);
++					__atomic_store_n(&nx132_site, 2576U, __ATOMIC_RELEASE);
++				}
  				error = EPERM;
  				if (preboot_vp) {
 @@ -2620,5 +2661,6 @@
