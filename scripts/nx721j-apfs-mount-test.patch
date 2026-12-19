@@ -392,7 +392,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,831 @@
+@@ -2607,6 +2747,867 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -917,6 +917,37 @@
 +	return safedounmount(mp, 0, ctx);
 +}
 +
++static mount_t nx137_os, nx137_system;
++static int nx137_identity = -1;
++
++static void
++nx137_snapshot(proc_t process, vnode_t file)
++{
++	mount_t os = __atomic_load_n(&nx137_os, __ATOMIC_ACQUIRE);
++	mount_t system = __atomic_load_n(&nx137_system, __ATOMIC_ACQUIRE);
++	if (!os || !system) {
++		return;
++	}
++	proc_fdlock(process);
++	vnode_t root = process->p_fd.fd_rdir;
++	int global = root == NULLVP || root == rootvnode;
++	if (!root) {
++		root = rootvnode;
++	}
++	int error = root ? vnode_getwithref(root) : ENOENT;
++	proc_fdunlock(process);
++	if (error) {
++		__atomic_store_n(&nx137_identity, -2, __ATOMIC_RELEASE);
++		return;
++	}
++	mount_t root_mount = vnode_mount(root);
++	mount_t file_mount = vnode_mount(file);
++	int result = global | ((root_mount == os) << 1) | ((root_mount == system) << 2) |
++	    ((file_mount == os) << 3) | ((file_mount == system) << 4) | ((root_mount == file_mount) << 5);
++	vnode_put(root);
++	__atomic_store_n(&nx137_identity, result, __ATOMIC_RELEASE);
++}
++
 +static unsigned nx112_ready, nx112_gate, nx112_opens, nx112_main;
 +static unsigned nx112_checks, nx112_maps;
 +static int nx112_check_rc = -1, nx112_map_rc = -1;
@@ -1028,7 +1059,8 @@
 +void
 +nx120_report(char *out, int capacity)
 +{
-+	snprintf(out, capacity, "EARLY_DYLD opens=%u attempts=%u checks=%u checkrc=%d maps=%u maprc=%d",
++	snprintf(out, capacity, "EARLY_DYLD mounts=%d opens=%u attempts=%u checks=%u checkrc=%d maps=%u maprc=%d",
++	    __atomic_load_n(&nx137_identity, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_opens, __ATOMIC_ACQUIRE), __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_checks, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_check_rc, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
@@ -1163,9 +1195,13 @@
 +				if (!direct) { vnode_put(a); }
 +			}
 +			if (cryptex == 2 && same == 1 && !dyld && !cache) {
++				__atomic_store_n(&nx137_os, outer, __ATOMIC_RELEASE);
++				__atomic_store_n(&nx137_system, inner, __ATOMIC_RELEASE);
 +				__atomic_store_n(&nx112_ready, 1, __ATOMIC_RELEASE);
 +				struct timespec ts = { .tv_sec = 40, .tv_nsec = 0 };
 +				if (observe) { observe(context, NULL); } else { (void)msleep(&nx112_maps, NULL, PVFS, "nx112_watch", &ts); }
++				__atomic_store_n(&nx137_system, NULL, __ATOMIC_RELEASE);
++				__atomic_store_n(&nx137_os, NULL, __ATOMIC_RELEASE);
 +			}
 +			if (observe) observe(context, "SystemOS close begin");
 +			inner_close = nx721j_close_ro(inner, ctx);
@@ -1224,7 +1260,7 @@
  }
  
  int
-@@ -4578,8 +5426,50 @@
+@@ -4578,8 +5462,50 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1275,7 +1311,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5670,18 @@
+@@ -4836,6 +5706,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1285,6 +1321,7 @@
 +			if (!strncmp(name, "dyld_shared_cache_", sizeof("dyld_shared_cache_") - 1)) {
 +				__atomic_fetch_add(&nx112_opens, 1, __ATOMIC_RELEASE);
 +				if (!strcmp(name, "dyld_shared_cache_arm64")) {
++					nx137_snapshot(p, vp);
 +					__atomic_fetch_add(&nx112_main, 1, __ATOMIC_RELEASE);
 +				}
 +			}
@@ -1294,7 +1331,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15357,7 @@
+@@ -14511,7 +15394,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
