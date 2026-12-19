@@ -13,7 +13,7 @@ class LiveArgs(unittest.TestCase):
         source = "\n".join(line[1:] for line in PATCH.read_text().splitlines()
                            if line.startswith("+") and not line.startswith("+++"))
         start = source.index("struct nx721j_live_args {")
-        end = source.index("int nx721j_usb_apfs_readonly_check(", start)
+        end = source.index("static int\nnx721j_open_ro(", start)
         unit = """
 #include <stdint.h>
 #include <string.h>

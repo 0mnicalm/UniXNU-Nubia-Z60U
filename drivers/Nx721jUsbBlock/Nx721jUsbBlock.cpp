@@ -655,6 +655,7 @@ static unsigned completedUsbBlocks;
 static unsigned cacheWatch;
 extern "C" unsigned nx131_watch(unsigned, unsigned, int *);
 extern "C" unsigned nx132_map_site(int *);
+extern "C" void nx140_sources_report(char *, int);
 extern "C" int nx135_console_result(unsigned *, unsigned *);
 
 static IOReturn readUsbBlocks(void *context, UInt64 block, UInt32 count, void *destination)
@@ -917,7 +918,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               snprintf(message, sizeof(message), "MAP phase=%u rc=%d site=%u lookup=%d blocks=%u", event,
                        mapResult, site, lookup,
                        __atomic_load_n(&completedUsbBlocks, __ATOMIC_RELAXED));
-              const bool sent = note(message);
+              bool sent = note(message);
+              if (sent && event == 2 && site == 2576) {
+                nx140_sources_report(summary, sizeof(summary));
+                if (summary[0]) sent = note(summary);
+              }
               mapAck = event;
               nx131_watch(1, mapAck, &mapResult);
               if (!sent) return;

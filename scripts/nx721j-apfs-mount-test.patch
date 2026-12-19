@@ -106,54 +106,12 @@
  #include <sys/uio_internal.h>
  #include <kern/kalloc.h>
  #include <sys/mman.h>
-@@ -194,9 +196,123 @@
+@@ -194,9 +196,81 @@
      user_addr_t bufp, int *sizep, boolean_t is_64_bit,
      boolean_t partial_copy);
  static int fsync_common(proc_t p, struct fsync_args *uap, int flags);
 +static int nx721j_pid1_mount_errno = -1;
 +static int nx721j_pid1_mount_stage;
-+static unsigned nx721j_root_pivot_entries;
-+static unsigned nx721j_root_switch_calls;
-+static int nx721j_root_switch_rc = -1;
-+static uintptr_t nx721j_root_switch_before;
-+static uintptr_t nx721j_root_switch_after;
-+static unsigned nx721j_root_switch_phase_before;
-+static unsigned nx721j_root_switch_phase_after;
-+static char nx721j_root_switch_before_from[MNAMELEN];
-+static char nx721j_root_switch_after_from[MNAMELEN];
-+extern lck_rw_t rootvnode_rw_lock;
-+extern unsigned nx721j_usb_root_phase(void);
-+
-+static void
-+nx721j_root_switch_snapshot(uintptr_t *root, char *from, size_t capacity)
-+{
-+	vnode_t vp;
-+	mount_t mp;
-+	from[0] = '\0';
-+	lck_rw_lock_shared(&rootvnode_rw_lock);
-+	vp = rootvnode;
-+	*root = (uintptr_t)vp;
-+	mp = vp ? vp->v_mount : NULL;
-+	if (mp != NULL) {
-+		strlcpy(from, vfs_statfs(mp)->f_mntfromname, capacity);
-+	}
-+	lck_rw_unlock_shared(&rootvnode_rw_lock);
-+}
-+
-+void
-+nx721j_root_switch_report(char *out, int capacity)
-+{
-+	if (capacity <= 0) return;
-+	snprintf(out, capacity, "\nROOT_SWITCH pivot=%u calls=%u rc=%d phase=%u/%u before=%lx after=%lx before_from=%s after_from=%s",
-+	    __atomic_load_n(&nx721j_root_pivot_entries, __ATOMIC_ACQUIRE),
-+	    __atomic_load_n(&nx721j_root_switch_calls, __ATOMIC_ACQUIRE),
-+	    __atomic_load_n(&nx721j_root_switch_rc, __ATOMIC_ACQUIRE),
-+	    __atomic_load_n(&nx721j_root_switch_phase_before, __ATOMIC_ACQUIRE),
-+	    __atomic_load_n(&nx721j_root_switch_phase_after, __ATOMIC_ACQUIRE),
-+	    (unsigned long) __atomic_load_n(&nx721j_root_switch_before, __ATOMIC_ACQUIRE),
-+	    (unsigned long) __atomic_load_n(&nx721j_root_switch_after, __ATOMIC_ACQUIRE),
-+    nx721j_root_switch_before_from, nx721j_root_switch_after_from);
-+}
 +
 +static void
 +nx721j_note_mount_stage(int stage)
@@ -434,7 +392,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,880 @@
+@@ -2607,6 +2747,904 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -961,6 +919,34 @@
 +
 +static mount_t nx137_os, nx137_system;
 +static int nx137_identity = -1;
++/* Publish only the first PID 1 rejection. No vnode references escape. */
++static unsigned nx140_state;
++static char nx140_sources[3][48];
++void nx140_capture(vnode_t, vnode_t, vnode_t);
++void
++nx140_capture(vnode_t root, vnode_t parent, vnode_t cache)
++{
++	unsigned empty = 0;
++	if (!__atomic_compare_exchange_n(&nx140_state, &empty, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return;
++	vnode_t nodes[] = { root, parent, cache };
++	for (unsigned i = 0; i < 3; ++i) {
++		mount_t mp = nodes[i] ? vnode_mount(nodes[i]) : NULL;
++		strlcpy(nx140_sources[i], mp ? mp->mnt_vfsstat.f_mntfromname : "unavailable", sizeof(nx140_sources[i]));
++	}
++	__atomic_store_n(&nx140_state, 2, __ATOMIC_RELEASE);
++}
++void nx140_sources_report(char *, int);
++void
++nx140_sources_report(char *out, int capacity)
++{
++	if (capacity <= 0) return;
++	if (__atomic_load_n(&nx140_state, __ATOMIC_ACQUIRE) != 2) {
++		out[0] = 0;
++		return;
++	}
++	snprintf(out, capacity, "MAP_SOURCES root=%s parent=%s cache=%s",
++	    nx140_sources[0], nx140_sources[1], nx140_sources[2]);
++}
 +static char nx138_from[48];
 +static unsigned nx138_state;
 +
@@ -1115,10 +1101,6 @@
 +	    __atomic_load_n(&nx112_opens, __ATOMIC_ACQUIRE), __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_checks, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_check_rc, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
-+	int root_used = (int)strlen(out);
-+	if (root_used < capacity) {
-+		nx721j_root_switch_report(out + root_used, capacity - root_used);
-+	}
 +	for (unsigned index = 0; index < 2; ++index) {
 +		if (!__atomic_load_n(&nx122_calls[index].ready, __ATOMIC_ACQUIRE)) continue;
 +		int used = (int)strlen(out);
@@ -1315,29 +1297,6 @@
  }
  
  int
-@@ -4466,7 +5460,22 @@
- 	if (error) {
- 		goto out;
- 	}
- 
-+	if (proc_pid(p) == 1) {
-+		__atomic_fetch_add(&nx721j_root_pivot_entries, 1U, __ATOMIC_RELEASE);
-+	}
-+	if (proc_pid(p) == 1) {
-+		nx721j_root_switch_phase_before = nx721j_usb_root_phase();
-+		nx721j_root_switch_snapshot(&nx721j_root_switch_before,
-+		    nx721j_root_switch_before_from, sizeof(nx721j_root_switch_before_from));
-+	}
- 	error = vfs_switch_root(incoming, outgoing, VFSSR_VIRTUALDEV_PROHIBITED);
-+	if (proc_pid(p) == 1) {
-+		nx721j_root_switch_rc = error;
-+		nx721j_root_switch_snapshot(&nx721j_root_switch_after,
-+		    nx721j_root_switch_after_from, sizeof(nx721j_root_switch_after_from));
-+		nx721j_root_switch_phase_after = nx721j_usb_root_phase();
-+		__atomic_fetch_add(&nx721j_root_switch_calls, 1U, __ATOMIC_RELEASE);
-+	}
- 
- out:
 @@ -4578,8 +5462,50 @@
   *
   * XXX Need to implement uid, gid
@@ -1761,11 +1720,12 @@
  		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */
 --- a/bsd/vm/vm_unix.c
 +++ b/bsd/vm/vm_unix.c
-@@ -2089,9 +2089,42 @@
+@@ -2089,9 +2089,43 @@
   * ENOMEM	shared region is empty
   * EFAULT	bad address for "start_address"
   */
 +static unsigned nx132_site;
++extern void nx140_capture(vnode_t, vnode_t, vnode_t);
 +static int nx133_lookup = -1;
 +unsigned nx132_map_site(int *);
 +unsigned
@@ -1860,11 +1820,12 @@
 +				if (proc_pid(p) == 1) __atomic_store_n(&nx132_site, 2549U, __ATOMIC_RELEASE);
  				error = EPERM;
  				goto done;
-@@ -2573,5 +2615,9 @@
+@@ -2573,5 +2615,10 @@
  					proc_getpid(p), p->p_comm,
  					(void *)VM_KERNEL_ADDRPERM(srfmp->vp),
  					srfmp->vp->v_name));
 +				if (proc_pid(p) == 1) {
++					nx140_capture(rdir_vp, error ? NULLVP : preboot_vp, srfmp->vp);
 +					__atomic_store_n(&nx133_lookup, error, __ATOMIC_RELEASE);
 +					__atomic_store_n(&nx132_site, 2576U, __ATOMIC_RELEASE);
 +				}
