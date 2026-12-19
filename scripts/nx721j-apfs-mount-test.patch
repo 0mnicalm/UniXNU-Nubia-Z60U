@@ -2035,3 +2035,95 @@
  	return error;
  }
  
+--- a/bsd/vfs/vfs_lookup.c
++++ b/bsd/vfs/vfs_lookup.c
+@@ -125,6 +125,54 @@
+ static int              lookup_handle_rsrc_fork(vnode_t dp, struct nameidata *ndp, struct componentname *cnp, int wantparent, vfs_context_t ctx);
+ #endif
+ 
++/* Only categories of copied user paths, never the pathname or vnode. */
++static unsigned nx144_sequence, nx144_first[6], nx144_result[6];
++static unsigned
++nx144_class(const char *path, size_t length)
++{
++	if (strnstr(path, "dyld_shared_cache_", length)) return 5;
++	if (strnstr(path, "com.apple.dyld", length)) return 4;
++	if (strnstr(path, "cryptex1", length)) return 3;
++	if (strnstr(path, "Cryptexes", length)) return 2;
++	if (strnstr(path, "preboot", length) || strnstr(path, "Preboot", length)) return 1;
++	return 0;
++}
++
++static void
++nx144_finish(unsigned slot, int error)
++{
++	if (slot >= 6) return;
++	unsigned sequence = __atomic_add_fetch(&nx144_sequence, 1U, __ATOMIC_RELAXED);
++	unsigned zero = 0;
++	(void)__atomic_compare_exchange_n(&nx144_first[slot], &zero, sequence, 0,
++	    __ATOMIC_RELEASE, __ATOMIC_RELAXED);
++	unsigned prev = __atomic_load_n(&nx144_result[slot], __ATOMIC_RELAXED);
++	unsigned next;
++	do {
++		unsigned count = prev >> 16;
++		if (count < 65535U) ++count;
++		next = (count << 16) | ((unsigned)error & 65535U);
++	} while (!__atomic_compare_exchange_n(&nx144_result[slot], &prev, next, 0,
++	    __ATOMIC_RELEASE, __ATOMIC_RELAXED));
++}
++
++void nx144_report(char *, int, unsigned);
++void
++nx144_report(char *out, int capacity, unsigned stage)
++{
++	if (capacity <= 0) return;
++	static const char *const labels[] = { "other", "preboot", "cryptex", "cryptex1", "dir", "file" };
++	int used = snprintf(out, capacity, "PID1_NAMEI stage=%u", stage);
++	for (unsigned i = 0; i < 6 && used >= 0 && used < capacity; ++i) {
++		unsigned sample = __atomic_load_n(&nx144_result[i], __ATOMIC_ACQUIRE);
++		unsigned first = __atomic_load_n(&nx144_first[i], __ATOMIC_ACQUIRE);
++		int n = snprintf(out + used, capacity - used, " %s=%u/%u/%d", labels[i],
++		    first, sample >> 16, sample >> 16 ? (int)(sample & 65535U) : -1);
++		if (n < 0) break;
++		used += n;
++	}
++}
++
+ extern lck_rw_t rootvnode_rw_lock;
+ 
+ /*
+@@ -165,6 +213,7 @@
+ int
+ namei(struct nameidata *ndp)
+ {
++	unsigned nx144_slot = 6;
+ 	struct vnode *dp;       /* the directory we are searching */
+ 	struct vnode *usedvp = ndp->ni_dvp;  /* store pointer to vp in case we must loop due to
+ 	                                      *                                          heavy vnode pressure */
+@@ -260,6 +309,10 @@
+ 		goto error_out;
+ 	}
+ 	assert(bytes_copied <= MAXPATHLEN);
++	if (nx144_slot == 6 && UIO_SEG_IS_USER_SPACE(ndp->ni_segflg) &&
++	    p && proc_getpid(p) == 1 && bytes_copied > 0) {
++		nx144_slot = nx144_class(cnp->cn_pnbuf, bytes_copied);
++	}
+ 	ndp->ni_pathlen = (u_int)bytes_copied;
+ 	bytes_copied = 0;
+ 
+@@ -490,6 +543,7 @@
+ 				}
+ 			}
+ 
++			if (nx144_slot < 6) nx144_finish(nx144_slot, 0);
+ 			return 0;
+ 		}
+ 
+@@ -597,6 +651,7 @@
+ 	}
+ 
+ 
++	if (nx144_slot < 6) nx144_finish(nx144_slot, error);
+ 	return error;
+ }
+ 

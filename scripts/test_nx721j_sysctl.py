@@ -1,6 +1,6 @@
 from pathlib import Path
 import subprocess, tempfile
-delta = Path(__file__).with_name("nx721j-apfs-mount-test.patch").read_text().split("+++ b/bsd/kern/kern_sysctl.c")[1]
+delta = Path(__file__).with_name("nx721j-apfs-mount-test.patch").read_text().split("+++ b/bsd/kern/kern_sysctl.c")[1].split("--- a/",1)[0]
 assert not any(x.startswith("-") for x in delta.splitlines())
 for i in range(5):
     assert delta.count(f"nx143_record(req, {i}, error);")==1
