@@ -10,6 +10,7 @@
 #include <IOKit/storage/IOBlockStorageDevice.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSData.h>
 #if defined(NX721J_NATIVE_AES_DELAYED)
 #include <kern/thread.h>
 #include <libkern/c++/OSNumber.h>
@@ -799,6 +800,37 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
     const auto note = [&](const char *text) {
       return device->reportMountLog(*transport, kMountRootTimeline, text, static_cast<int>(__builtin_strlen(text)));
     };
+    // Sample the same device-tree property used by IOGetApfsPrebootUUID.
+    // Do not publish identifiers, alter properties or choose a fallback volume.
+    const auto prebootSample = [&](unsigned stage) {
+      char line[144];
+      auto *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
+      auto *obj = chosen ? chosen->copyProperty("apfs-preboot-uuid") : nullptr;
+      auto *data = obj ? OSDynamicCast(OSData, obj) : nullptr;
+      unsigned length = data ? data->getLength() : 0;
+      const char *role = !chosen ? "no-chosen" : !obj ? "absent" : !data ? "not-data" : "invalid";
+      if (length == 36 || length == 37) {
+        const auto *raw = static_cast<const char *>(data->getBytesNoCopy());
+        if (raw && (length == 36 || raw[36] == 0)) {
+          char uuid[37] = {};
+          bool valid = true;
+          for (unsigned i = 0; i < 36; ++i) {
+            char c = raw[i];
+            if (c >= 'a' && c <= 'f') c = static_cast<char>(c - 'a' + 'A');
+            const bool sep = i == 8 || i == 13 || i == 18 || i == 23;
+            if (sep ? c != '-' : !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'))) valid = false;
+            uuid[i] = c;
+          }
+          if (valid) role = same(uuid, ids[0]) ? "OS" : same(uuid, ids[1]) ? "SystemOS" : "other";
+        }
+      }
+      snprintf(line, sizeof(line), "PREBOOT_DT stage=%u chosen=%u property=%u bytes=%u match=%s",
+               stage, chosen ? 1U : 0U, obj ? 1U : 0U, length, role);
+      if (obj) obj->release();
+      if (chosen) chosen->release();
+      return note(line);
+    };
+    if (pairOption == 8) prebootSample(1);
     if (!matches(inventory, os, 0) || !matches(inventory, 1 - os, 1)) {
       note("RO UUID mismatch");
     } else {
@@ -997,6 +1029,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
               if (!note(message)) return;
               sampleThread();
               if (!note("Early PID 1 sample returned")) return;
+              if (!prebootSample(2)) return;
               nx141_report(summary, sizeof(summary), 1);
               if (!note(summary)) return;
               nx120_report(summary, sizeof(summary));
