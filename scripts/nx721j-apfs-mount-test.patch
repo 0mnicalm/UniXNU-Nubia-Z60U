@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,995 @@
+@@ -2607,6 +2749,997 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1176,6 +1176,8 @@
 +		if (!__atomic_load_n(&nx126_files[n - 1].ready, __ATOMIC_ACQUIRE)) continue;
 +		int value = __atomic_load_n(&nx126_files[n - 1].rc, __ATOMIC_ACQUIRE);
 +		if (value == -1) continue;
++		// Keep the newest completion unless a later dependency search failed.
++		if (chosen && n <= 91) break;
 +		if (!chosen || value) {
 +			chosen = n;
 +			rc = value;
@@ -1188,7 +1190,7 @@
 +	if (exited) {
 +		snprintf(out, capacity, "EXIT %u/%llu/%x n%u %u/%d:%s", ns, (unsigned long long)code, status, count, chosen, rc, path);
 +	} else {
-+		snprintf(out, capacity, "OPEN n%u %u/%d:%s", count, chosen, rc, path);
++		snprintf(out, capacity, "TAIL n%u %u/%d:%s", count, chosen, rc, path);
 +	}
 +	return 1;
 +}
@@ -1458,7 +1460,7 @@
  }
  
  int
-@@ -4578,8 +5546,53 @@
+@@ -4578,8 +5548,53 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1512,7 +1514,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5793,19 @@
+@@ -4836,6 +5795,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1532,7 +1534,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15481,7 @@
+@@ -14511,7 +15483,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),

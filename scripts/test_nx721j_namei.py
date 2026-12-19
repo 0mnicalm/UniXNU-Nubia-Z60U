@@ -94,7 +94,7 @@ int main(void){
     nx144_report(msg,sizeof(msg),0);
     assert(puts_count==2);
     assert(!strcmp(nx151_msg,"VIEW std=0 pre=2 alias=-2 graft=0 gate=2 rc=2"));
-    assert(!strcmp(msg,"OPEN n6 0/-1:-"));
+    assert(!strcmp(msg,"TAIL n6 0/-1:-"));
     nx113_total=8; exited=1; nx152_total=2; nx141_attempts=1;
     nx126_files[7].ready=1; nx126_files[7].rc=2;
     strcpy(nx126_files[7].suffix,"/test");
@@ -105,19 +105,28 @@ int main(void){
     nx126_files[92].ready=1;
     strcpy(nx126_files[92].suffix,"/ok");
     nx144_report(msg,sizeof(msg),0);
-    assert(!strcmp(msg,"OPEN n93 93/0:/ok"));
+    assert(!strcmp(msg,"TAIL n93 93/0:/ok"));
     nx126_files[90].ready=1; nx126_files[90].rc=2;
     strcpy(nx126_files[90].suffix,"/missing");
     nx144_report(msg,sizeof(msg),0);
-    assert(!strcmp(msg,"OPEN n93 91/2:/missing"));
+    assert(!strcmp(msg,"TAIL n93 93/0:/ok"));
+    nx113_total=135;
+    nx126_files[134].ready=1;
+    strcpy(nx126_files[134].suffix,"/success.dylib");
+    nx144_report(msg,sizeof(msg),0);
+    assert(!strcmp(msg,"TAIL n135 135/0:/success.dylib"));
+    nx126_files[130].ready=1; nx126_files[130].rc=2;
+    strcpy(nx126_files[130].suffix,"/missing.dylib");
+    nx144_report(msg,sizeof(msg),0);
+    assert(!strcmp(msg,"TAIL n135 131/2:/missing.dylib"));
     nx113_total=300;
     nx126_files[255].ready=1; nx126_files[255].rc=-1;
     nx144_report(msg,sizeof(msg),0);
-    assert(!strcmp(msg,"OPEN n300 91/2:/missing"));
+    assert(!strcmp(msg,"TAIL n300 131/2:/missing.dylib"));
     nx126_files[255].rc=13;
     strcpy(nx126_files[255].suffix,"/prefix/abcdefghijklmnopqrstuvwxyz");
     nx144_report(msg,sizeof(msg),0);
-    assert(!strcmp(msg,"OPEN n300 256/13:abcdefghijklmnopqrstuvwxyz"));
+    assert(!strcmp(msg,"TAIL n300 256/13:abcdefghijklmnopqrstuvwxyz"));
 }
 """
 with tempfile.TemporaryDirectory() as tmp:

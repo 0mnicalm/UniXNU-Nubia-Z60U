@@ -21,10 +21,10 @@ static bool nx123_compact(char *out, int size, unsigned index) {
     return true;
 }
 static void nx144_report(char *out,int size,unsigned stage) {
-    assert(!stage && sent>0);
+    assert(!stage && sent>0 && delay==1);
     snprintf(out,size,"STEP %d",++samples);
 }
-static void IOSleep(int ms){assert(samples==1);delay+=ms;}
+static void IOSleep(int ms){assert(samples==0);delay+=ms;}
 static void run(){
     char message[240]="ACK_PATH original",summary[240];
 """ + fragment + r"""
