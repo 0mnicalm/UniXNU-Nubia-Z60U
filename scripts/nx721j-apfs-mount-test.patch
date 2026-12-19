@@ -207,10 +207,11 @@
  
  	zfree(ZV_NAMEI, cn.cn_pnbuf);
  	vnode_put(pvp);
-@@ -672,6 +672,28 @@
+@@ -672,6 +672,29 @@
  
  #define GRAFTDMG_ENTITLEMENT  "com.apple.private.vfs.graftdmg"
  
++static unsigned nx152_total;
 +static unsigned nx141_attempts, nx141_finished, nx141_success;
 +static int nx141_last = -1;
 +static void
@@ -236,16 +237,17 @@
  /*
   * Graft a cryptex disk image (via FD) onto the appropriate mount-point
   * { int graftdmg(int dmg_fd, const char *mountdir, uint32_t graft_type, graftdmg_args_un *gda); }
-@@ -679,6 +701,8 @@
+@@ -679,6 +702,9 @@
  int
  graftdmg(__unused proc_t p, struct graftdmg_args *uap, __unused int32_t *retval)
  {
 +	const int observe_pid1 = proc_pid(p) == 1;
++	__atomic_fetch_add(&nx152_total, 1U, __ATOMIC_RELEASE);
 +	if (observe_pid1) __atomic_fetch_add(&nx141_attempts, 1U, __ATOMIC_RELEASE);
  	int ua_dmgfd = uap->dmg_fd;
  	user_addr_t ua_mountdir = uap->mountdir;
  	uint32_t ua_grafttype = uap->graft_type;
-@@ -694,11 +718,13 @@
+@@ -694,11 +720,13 @@
  	vfs_context_t ctx = vfs_context_current();
  
  	if (!IOTaskHasEntitlement(vfs_context_task(ctx), GRAFTDMG_ENTITLEMENT)) {
@@ -259,7 +261,7 @@
  		return error;
  	}
  
-@@ -710,6 +736,7 @@
+@@ -710,6 +738,7 @@
  
  		error = namei(&nd);
  		if (error) {
@@ -267,7 +269,7 @@
  			return error;
  		}
  		mounton_vp = nd.ni_vp;
-@@ -741,6 +768,7 @@
+@@ -741,6 +770,7 @@
  		nameidone(&nd);
  	}
  
@@ -275,7 +277,7 @@
  	return error;
  }
  
-@@ -953,7 +1027,11 @@
+@@ -953,7 +1029,11 @@
  	}
  
 +	nx721j_note_mount_stage(NX721J_MOUNT_LOOKUP);
@@ -288,7 +290,7 @@
 +		os_atomic_store(&nx721j_pid1_mount_errno, error, release);
 +	}
  
-@@ -991,7 +1069,7 @@
+@@ -991,7 +1071,7 @@
  static int
  mount_common(const char *fstypename, vnode_t pvp, vnode_t vp,
      struct componentname *cnp, user_addr_t fsmountargs, int flags, uint32_t internal_flags,
@@ -297,7 +299,7 @@
  {
  #if !CONFIG_MACF
  #pragma unused(labelstr)
-@@ -1165,6 +1243,15 @@
+@@ -1165,6 +1245,15 @@
  		goto out1;
  	}
  
@@ -313,7 +315,7 @@
  	error = prepare_coveredvp(vp, ctx, cnp, fstypename, internal_flags);
  	if (error != 0) {
  		goto out1;
-@@ -1316,6 +1403,10 @@
+@@ -1316,6 +1405,10 @@
  		}
  #endif // CONFIG_BASESYSTEMROOT
  
@@ -324,7 +326,7 @@
  		if (do_copyin_devpath) {
  			if (vfs_context_is64bit(ctx)) {
  				if ((error = copyin(fsmountargs, (caddr_t)&devpath, sizeof(devpath)))) {
-@@ -1337,14 +1428,18 @@
+@@ -1337,14 +1430,18 @@
  		if ((devpath)) {
  			struct nameidata nd;
  
@@ -345,7 +347,7 @@
  			if ((error = namei(&nd))) {
  				goto out1;
  			}
-@@ -1388,14 +1483,26 @@
+@@ -1388,14 +1485,26 @@
  			 * (except for root, which might share swap device for miniroot).
  			 * Flush out any old buffers remaining from a previous use.
  			 */
@@ -372,7 +374,7 @@
  			}
  			if ((error = VNOP_FSYNC(devvp, MNT_WAIT, ctx))) {
  				error = ENOTBLK;
-@@ -1402,18 +1509,25 @@
+@@ -1402,18 +1511,25 @@
  				goto out3;
  			}
 +			nx721j_note_mount_stage(14);
@@ -398,7 +400,7 @@
  			if ((error = VNOP_OPEN(devvp, ronly ? FREAD : FREAD | FWRITE, ctx))) {
  				goto out3;
  			}
-@@ -1582,7 +1696,17 @@
+@@ -1582,7 +1698,17 @@
  		error = EINVAL;
  #endif
  	} else {
@@ -416,7 +418,7 @@
  	}
  
  	if (flags & MNT_UPDATE) {
-@@ -1623,6 +1747,10 @@
+@@ -1623,6 +1749,10 @@
  		}
  
  #if CONFIG_MACF
@@ -427,7 +429,7 @@
  		error = mac_mount_check_mount_late(ctx, mp);
  		if (error != 0) {
  			goto out4;
-@@ -1646,6 +1774,10 @@
+@@ -1646,6 +1776,10 @@
  		}
  #endif  /* MAC */
  
@@ -438,7 +440,7 @@
  		vnode_lock_spin(vp);
  		CLR(vp->v_flag, VMOUNT);
  		vp->v_mountedhere = mp;
-@@ -1682,6 +1814,10 @@
+@@ -1682,6 +1816,10 @@
  		 */
  		(void)VFS_START(mp, 0, ctx);
  
@@ -449,7 +451,7 @@
  		if (mount_list_add(mp) != 0) {
  			/*
  			 * The system is shutting down trying to umount
-@@ -1689,6 +1825,10 @@
+@@ -1689,6 +1827,10 @@
  			 */
  			error = EBUSY;
  			goto out4;
@@ -460,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,968 @@
+@@ -2607,6 +2749,977 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1127,6 +1129,7 @@
 +	__atomic_store_n(&nx126_files[slot].rc, -1, __ATOMIC_RELAXED);
 +	__atomic_store_n(&nx126_files[slot].ready, 1U, __ATOMIC_RELEASE);
 +}
++static unsigned nx152_before, nx152_pid1;
 +static unsigned nx151_state;
 +static char nx151_msg[96];
 +static int
@@ -1148,6 +1151,8 @@
 +	mount_t os = __atomic_load_n(&nx137_os, __ATOMIC_ACQUIRE);
 +	mount_t system = __atomic_load_n(&nx137_system, __ATOMIC_ACQUIRE);
 +	unsigned calls = __atomic_load_n(&nx141_attempts, __ATOMIC_ACQUIRE);
++	nx152_before = __atomic_load_n(&nx152_total, __ATOMIC_ACQUIRE);
++	nx152_pid1 = calls;
 +	unsigned gate = __atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE);
 +	int std = nx151_parent("/System/Library/Caches", ctx, os, system);
 +	int pre = nx151_parent("/private/preboot/Cryptexes/OS/System/Library/Caches", ctx, os, system);
@@ -1160,7 +1165,13 @@
 +nx151_report(char *out, int capacity)
 +{
 +	if (__atomic_load_n(&nx151_state, __ATOMIC_ACQUIRE) != 2) return 0;
-+	snprintf(out, capacity, "%s", nx151_msg);
++	unsigned all = __atomic_load_n(&nx152_total, __ATOMIC_ACQUIRE);
++	unsigned pid1 = __atomic_load_n(&nx141_attempts, __ATOMIC_ACQUIRE);
++	unsigned count = __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE);
++	int ready = __atomic_load_n(&nx126_files[6].ready, __ATOMIC_ACQUIRE);
++	int rc = ready ? __atomic_load_n(&nx126_files[6].rc, __ATOMIC_ACQUIRE) : -1;
++	snprintf(out, capacity, "NEXT all=%u/%u p1=%u/%u n=%u f7=%d:%s", nx152_before, all,
++	    nx152_pid1, pid1, count, rc, ready ? nx126_files[6].suffix : "-");
 +	return 1;
 +}
 +int nx147_open_status(unsigned *, unsigned *);
@@ -1429,7 +1440,7 @@
  }
  
  int
-@@ -4578,8 +5517,53 @@
+@@ -4578,8 +5528,53 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1483,7 +1494,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5764,19 @@
+@@ -4836,6 +5775,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1503,7 +1514,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15452,7 @@
+@@ -14511,7 +15463,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),

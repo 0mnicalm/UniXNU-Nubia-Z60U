@@ -13,7 +13,8 @@ typedef void *mount_t, *vnode_t, *vfs_context_t;
 #define NULLVP NULL
 static int source[2], puts_count;
 static mount_t nx137_os=source,nx137_system=source+1;
-static unsigned nx141_attempts, nx112_gate=2;
+static unsigned nx141_attempts, nx112_gate=2, nx152_total=1, nx113_total=6;
+static struct {unsigned ready; int rc; char suffix[49];} nx126_files[16];
 static int vnode_lookup(const char *p,int flags,vnode_t *vp,vfs_context_t ctx){
     assert(ctx==source && !flags);
     if(strstr(p,"/System/Cryptexes/"))return 2;
@@ -32,7 +33,7 @@ static const char *strnstr(const char *s,const char *needle,size_t n){
 }
 """
 view=Path(__file__).with_name("nx721j-apfs-mount-test.patch").read_text()
-headers+="\n".join(x[1:] for x in view[view.index("+static unsigned nx151_state;"):view.index("+int nx147_open_status(")].splitlines() if x.startswith("+"))+"\n"
+headers+="\n".join(x[1:] for x in view[view.index("+static unsigned nx152_before,"):view.index("+int nx147_open_status(")].splitlines() if x.startswith("+"))+"\n"
 test=r"""
 int main(void){
     char msg[240];
@@ -86,7 +87,13 @@ int main(void){
     nx151_sample(source,2);
     nx144_report(msg,sizeof(msg),0);
     assert(puts_count==2);
-    assert(!strcmp(msg,"VIEW std=0 pre=2 alias=-2 graft=0 gate=2 rc=2"));
+    assert(!strcmp(nx151_msg,"VIEW std=0 pre=2 alias=-2 graft=0 gate=2 rc=2"));
+    assert(!strcmp(msg,"NEXT all=1/1 p1=0/0 n=6 f7=-1:-"));
+    nx113_total=7; nx152_total=2; nx141_attempts=1;
+    nx126_files[6].ready=1; nx126_files[6].rc=2;
+    strcpy(nx126_files[6].suffix,"/test");
+    nx144_report(msg,sizeof(msg),0);
+    assert(!strcmp(msg,"NEXT all=1/2 p1=0/1 n=7 f7=2:/test"));
 }
 """
 with tempfile.TemporaryDirectory() as tmp:
