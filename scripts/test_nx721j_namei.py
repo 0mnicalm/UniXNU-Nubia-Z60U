@@ -9,6 +9,19 @@ headers=r"""
 #include <string.h>
 #include <stdio.h>
 static int rc6=-1;
+typedef void *mount_t, *vnode_t, *vfs_context_t;
+#define NULLVP NULL
+static int source[2], puts_count;
+static mount_t nx137_os=source,nx137_system=source+1;
+static unsigned nx141_attempts, nx112_gate=2;
+static int vnode_lookup(const char *p,int flags,vnode_t *vp,vfs_context_t ctx){
+    assert(ctx==source && !flags);
+    if(strstr(p,"/System/Cryptexes/"))return 2;
+    *vp=strstr(p,"/private/")?nx137_system:(void *)&puts_count;
+    return 0;
+}
+static mount_t vnode_mount(vnode_t vp){return vp;}
+static void vnode_put(vnode_t vp){assert(vp);++puts_count;}
 int nx147_open_status(unsigned *opens, unsigned *grafts){
     *opens=6; *grafts=0;
     return rc6;
@@ -18,6 +31,8 @@ static const char *strnstr(const char *s,const char *needle,size_t n){
     return p && p-s+strlen(needle)<=n?p:NULL;
 }
 """
+view=Path(__file__).with_name("nx721j-apfs-mount-test.patch").read_text()
+headers+="\n".join(x[1:] for x in view[view.index("+static unsigned nx151_state;"):view.index("+int nx147_open_status(")].splitlines() if x.startswith("+"))+"\n"
 test=r"""
 int main(void){
     char msg[240];
@@ -67,6 +82,11 @@ int main(void){
     for(unsigned i=0;i<6;i++) nx144_first[i]=nx144_result[i]=~0U;
     nx144_report(msg,sizeof(msg),2);
     assert(strstr(msg,"file=4294967295/65535/65535"));
+    nx151_sample(source,2);
+    nx151_sample(source,2);
+    nx144_report(msg,sizeof(msg),0);
+    assert(puts_count==2);
+    assert(!strcmp(msg,"VIEW std=0 pre=2 alias=-2 graft=0 gate=2 rc=2"));
 }
 """
 with tempfile.TemporaryDirectory() as tmp:
