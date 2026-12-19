@@ -2046,26 +2046,41 @@
  
 --- a/bsd/vfs/vfs_lookup.c
 +++ b/bsd/vfs/vfs_lookup.c
-@@ -125,6 +125,82 @@
+@@ -125,6 +125,97 @@
  static int              lookup_handle_rsrc_fork(vnode_t dp, struct nameidata *ndp, struct componentname *cnp, int wantparent, vfs_context_t ctx);
  #endif
  
 +/* Only categories of copied user paths, never the pathname or vnode. */
-+static unsigned nx148_part;
-+static void
-+nx148_capture(const char *base, const char *part, unsigned length)
++static unsigned nx149_part;
++static const char nx149_path[] = "/System/Library/Caches/com.apple.dyld/";
++static unsigned
++nx149_begin(const char *base)
 +{
-+	const char path[] = "/System/Library/Caches/com.apple.dyld/";
-+	unsigned sample = 0;
-+	if (base && part && !strcmp(base, path)) {
-+		for (unsigned i = 0; i < sizeof(path) - 1; ++i) {
-+			if (part == base + i && length && length <= sizeof(path) - 1 - i) {
-+				sample = (i << 16) | length;
++	unsigned match = !strcmp(base, nx149_path);
++	__atomic_store_n(&nx149_part, (match ? 1U : 2U) << 24, __ATOMIC_RELEASE);
++	return match;
++}
++static void
++nx149_capture(unsigned match, const char *base, const char *part, unsigned length)
++{
++	unsigned code = !match ? 3 : (!base || !part) ? 4 : 5;
++	unsigned offset = 255;
++	if (code == 5) {
++		for (unsigned i = 0; i < sizeof(nx149_path) - 1; ++i) {
++			if (base + i == part) {
++				offset = i;
++				code = 6;
++				if (length && length <= sizeof(nx149_path) - 1 - i &&
++				    !strncmp(base, nx149_path, i + length)) {
++					code = !strcmp(base, nx149_path) ? 7 : 8;
++				}
 +				break;
 +			}
++			if (!base[i]) break;
 +		}
 +	}
-+	__atomic_store_n(&nx148_part, sample, __ATOMIC_RELEASE);
++	unsigned value = (code << 24) | (offset << 16) | (length > 65535U ? 65535U : length);
++	__atomic_store_n(&nx149_part, value, __ATOMIC_RELEASE);
 +}
 +static unsigned nx144_sequence, nx144_first[6], nx144_result[6];
 +static unsigned
@@ -2108,8 +2123,8 @@
 +		int rc = nx147_open_status(&opens, &grafts);
 +		unsigned d = __atomic_load_n(&nx144_result[4], __ATOMIC_ACQUIRE);
 +		unsigned f = __atomic_load_n(&nx144_result[5], __ATOMIC_ACQUIRE);
-+		unsigned part = __atomic_load_n(&nx148_part, __ATOMIC_ACQUIRE);
-+		snprintf(out, capacity, "LOOK1 part=%u/%u f6=%d dir=%u/%d file=%u/%d", part >> 16, part & 65535U, rc,
++		unsigned part = __atomic_load_n(&nx149_part, __ATOMIC_ACQUIRE);
++		snprintf(out, capacity, "LOOK2 s=%u part=%u/%u f6=%d dir=%u/%d file=%u/%d", part >> 24, (part >> 16) & 255U, part & 65535U, rc,
 +		    d >> 16, d >> 16 ? (int)(d & 65535U) : -1,
 +		    f >> 16, f >> 16 ? (int)(f & 65535U) : -1);
 +		return;
@@ -2129,36 +2144,37 @@
  extern lck_rw_t rootvnode_rw_lock;
  
  /*
-@@ -165,6 +241,7 @@
+@@ -165,6 +256,7 @@
  int
  namei(struct nameidata *ndp)
  {
-+	unsigned nx144_slot = 6;
++	unsigned nx144_slot = 6, nx149_match = 0;
  	struct vnode *dp;       /* the directory we are searching */
  	struct vnode *usedvp = ndp->ni_dvp;  /* store pointer to vp in case we must loop due to
  	                                      *                                          heavy vnode pressure */
-@@ -260,6 +337,10 @@
+@@ -260,6 +352,11 @@
  		goto error_out;
  	}
  	assert(bytes_copied <= MAXPATHLEN);
 +	if (nx144_slot == 6 && UIO_SEG_IS_USER_SPACE(ndp->ni_segflg) &&
 +	    p && proc_getpid(p) == 1 && bytes_copied > 0) {
 +		nx144_slot = nx144_class(cnp->cn_pnbuf, bytes_copied);
++		if (nx144_slot == 4) nx149_match = nx149_begin(cnp->cn_pnbuf);
 +	}
  	ndp->ni_pathlen = (u_int)bytes_copied;
  	bytes_copied = 0;
  
-@@ -460,6 +541,9 @@
+@@ -460,6 +557,9 @@
  
  		if ((error = lookup(ndp))) {
 +			if (nx144_slot == 4) {
-+				nx148_capture(cnp->cn_pnbuf, cnp->cn_nameptr, cnp->cn_namelen);
++				nx149_capture(nx149_match, cnp->cn_pnbuf, cnp->cn_nameptr, cnp->cn_namelen);
 +			}
  			goto error_out;
  		}
  
  		/*
-@@ -490,6 +574,7 @@
+@@ -490,6 +590,7 @@
  				}
  			}
  
@@ -2166,7 +2182,7 @@
  			return 0;
  		}
  
-@@ -597,6 +682,7 @@
+@@ -597,6 +698,7 @@
  	}
  
  

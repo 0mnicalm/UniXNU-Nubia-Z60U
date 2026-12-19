@@ -22,20 +22,29 @@ test=r"""
 int main(void){
     char msg[240];
     nx144_report(msg,sizeof(msg),0);
-    assert(!strcmp(msg,"LOOK1 part=0/0 f6=-1 dir=0/-1 file=0/-1"));
+    assert(!strcmp(msg,"LOOK2 s=0 part=0/0 f6=-1 dir=0/-1 file=0/-1"));
     const char *target="/System/Library/Caches/com.apple.dyld/";
-    nx148_capture(target,target+23,14);
+    nx149_capture(nx149_begin(target),target,target+23,14);
     rc6=2;
     nx144_finish(4,2);
     nx144_report(msg,sizeof(msg),0);
-    assert(!strcmp(msg,"LOOK1 part=23/14 f6=2 dir=1/2 file=0/-1"));
+    assert(!strcmp(msg,"LOOK2 s=7 part=23/14 f6=2 dir=1/2 file=0/-1"));
     assert(strlen(msg)<64);
-    nx148_capture(target,target+16,6);
-    assert(nx148_part==((16U<<16)|6));
-    nx148_capture(target,target+23,50);
-    assert(!nx148_part);
-    nx148_capture("/other",target+23,14);
-    assert(!nx148_part);
+    char stripped[]="/System/Library/Caches/com.apple.dyld";
+    nx149_capture(1,stripped,stripped+23,14);
+    assert(nx149_part==((8U<<24)|(23U<<16)|14));
+    nx149_capture(1,target,target+16,6);
+    assert(nx149_part==((7U<<24)|(16U<<16)|6));
+    nx149_capture(1,target,target+23,50);
+    assert(nx149_part>>24==6);
+    nx149_capture(1,target,stripped,14);
+    assert(nx149_part>>24==5);
+    nx149_capture(1,NULL,NULL,0);
+    assert(nx149_part>>24==4);
+    assert(!nx149_begin("/other") && nx149_part>>24==2);
+    nx149_capture(0,target,target,1);
+    assert(nx149_part>>24==3);
+    nx149_part=0;
     nx144_first[4]=nx144_sequence=nx144_result[4]=0;
     nx144_report(msg,sizeof(msg),1);
     assert(strstr(msg,"preboot=0/0/-1"));
@@ -47,7 +56,7 @@ int main(void){
     }
     rc6=0;
     nx144_report(msg,sizeof(msg),0);
-    assert(!strcmp(msg,"LOOK1 part=0/0 f6=0 dir=1/0 file=1/0"));
+    assert(!strcmp(msg,"LOOK2 s=0 part=0/0 f6=0 dir=1/0 file=1/0"));
     nx144_finish(2,2);
     nx144_report(msg,sizeof(msg),2);
     assert(!strcmp(msg,"PID1_NAMEI stage=2 other=1/1/0 preboot=2/1/0 cryptex=3/2/2 cryptex1=4/1/0 dir=5/1/0 file=6/1/0"));
