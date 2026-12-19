@@ -112,6 +112,48 @@
  static int fsync_common(proc_t p, struct fsync_args *uap, int flags);
 +static int nx721j_pid1_mount_errno = -1;
 +static int nx721j_pid1_mount_stage;
++static unsigned nx721j_root_pivot_entries;
++static unsigned nx721j_root_switch_calls;
++static int nx721j_root_switch_rc = -1;
++static uintptr_t nx721j_root_switch_before;
++static uintptr_t nx721j_root_switch_after;
++static unsigned nx721j_root_switch_phase_before;
++static unsigned nx721j_root_switch_phase_after;
++static char nx721j_root_switch_before_from[MNAMELEN];
++static char nx721j_root_switch_after_from[MNAMELEN];
++extern lck_rw_t rootvnode_rw_lock;
++extern unsigned nx721j_usb_root_phase(void);
++
++static void
++nx721j_root_switch_snapshot(uintptr_t *root, char *from, size_t capacity)
++{
++	vnode_t vp;
++	mount_t mp;
++	from[0] = '\0';
++	lck_rw_lock_shared(&rootvnode_rw_lock);
++	vp = rootvnode;
++	*root = (uintptr_t)vp;
++	mp = vp ? vp->v_mount : NULL;
++	if (mp != NULL) {
++		strlcpy(from, vfs_statfs(mp)->f_mntfromname, capacity);
++	}
++	lck_rw_unlock_shared(&rootvnode_rw_lock);
++}
++
++void
++nx721j_root_switch_report(char *out, int capacity)
++{
++	if (capacity <= 0) return;
++	snprintf(out, capacity, "\nROOT_SWITCH pivot=%u calls=%u rc=%d phase=%u/%u before=%lx after=%lx before_from=%s after_from=%s",
++	    __atomic_load_n(&nx721j_root_pivot_entries, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx721j_root_switch_calls, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx721j_root_switch_rc, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx721j_root_switch_phase_before, __ATOMIC_ACQUIRE),
++	    __atomic_load_n(&nx721j_root_switch_phase_after, __ATOMIC_ACQUIRE),
++	    (unsigned long) __atomic_load_n(&nx721j_root_switch_before, __ATOMIC_ACQUIRE),
++	    (unsigned long) __atomic_load_n(&nx721j_root_switch_after, __ATOMIC_ACQUIRE),
++    nx721j_root_switch_before_from, nx721j_root_switch_after_from);
++}
 +
 +static void
 +nx721j_note_mount_stage(int stage)
@@ -1073,6 +1115,10 @@
 +	    __atomic_load_n(&nx112_opens, __ATOMIC_ACQUIRE), __atomic_load_n(&nx113_attempt, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_checks, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_check_rc, __ATOMIC_ACQUIRE),
 +	    __atomic_load_n(&nx112_maps, __ATOMIC_ACQUIRE), __atomic_load_n(&nx112_map_rc, __ATOMIC_ACQUIRE));
++	int root_used = (int)strlen(out);
++	if (root_used < capacity) {
++		nx721j_root_switch_report(out + root_used, capacity - root_used);
++	}
 +	for (unsigned index = 0; index < 2; ++index) {
 +		if (!__atomic_load_n(&nx122_calls[index].ready, __ATOMIC_ACQUIRE)) continue;
 +		int used = (int)strlen(out);
@@ -1269,6 +1315,29 @@
  }
  
  int
+@@ -4466,7 +5460,22 @@
+ 	if (error) {
+ 		goto out;
+ 	}
+ 
++	if (proc_pid(p) == 1) {
++		__atomic_fetch_add(&nx721j_root_pivot_entries, 1U, __ATOMIC_RELEASE);
++	}
++	if (proc_pid(p) == 1) {
++		nx721j_root_switch_phase_before = nx721j_usb_root_phase();
++		nx721j_root_switch_snapshot(&nx721j_root_switch_before,
++		    nx721j_root_switch_before_from, sizeof(nx721j_root_switch_before_from));
++	}
+ 	error = vfs_switch_root(incoming, outgoing, VFSSR_VIRTUALDEV_PROHIBITED);
++	if (proc_pid(p) == 1) {
++		nx721j_root_switch_rc = error;
++		nx721j_root_switch_snapshot(&nx721j_root_switch_after,
++		    nx721j_root_switch_after_from, sizeof(nx721j_root_switch_after_from));
++		nx721j_root_switch_phase_after = nx721j_usb_root_phase();
++		__atomic_fetch_add(&nx721j_root_switch_calls, 1U, __ATOMIC_RELEASE);
++	}
+ 
+ out:
 @@ -4578,8 +5462,50 @@
   *
   * XXX Need to implement uid, gid
