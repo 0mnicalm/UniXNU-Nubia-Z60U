@@ -460,7 +460,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2747,904 @@
+@@ -2607,6 +2747,913 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1120,6 +1120,15 @@
 +	nx126_files[slot].suffix[used] = 0;
 +	__atomic_store_n(&nx126_files[slot].rc, -1, __ATOMIC_RELAXED);
 +	__atomic_store_n(&nx126_files[slot].ready, 1U, __ATOMIC_RELEASE);
++}
++int nx147_open_status(unsigned *, unsigned *);
++int
++nx147_open_status(unsigned *opens, unsigned *grafts)
++{
++	*opens = __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE);
++	*grafts = __atomic_load_n(&nx141_attempts, __ATOMIC_ACQUIRE);
++	if (!__atomic_load_n(&nx126_files[5].ready, __ATOMIC_ACQUIRE)) return -1;
++	return __atomic_load_n(&nx126_files[5].rc, __ATOMIC_ACQUIRE);
 +}
 +int nx128_sixth(char *, int);
 +int
@@ -2037,7 +2046,7 @@
  
 --- a/bsd/vfs/vfs_lookup.c
 +++ b/bsd/vfs/vfs_lookup.c
-@@ -125,6 +125,54 @@
+@@ -125,6 +125,65 @@
  static int              lookup_handle_rsrc_fork(vnode_t dp, struct nameidata *ndp, struct componentname *cnp, int wantparent, vfs_context_t ctx);
  #endif
  
@@ -2077,6 +2086,17 @@
 +nx144_report(char *out, int capacity, unsigned stage)
 +{
 +	if (capacity <= 0) return;
++	if (stage == 0) {
++		extern int nx147_open_status(unsigned *, unsigned *);
++		unsigned opens, grafts;
++		int rc = nx147_open_status(&opens, &grafts);
++		unsigned d = __atomic_load_n(&nx144_result[4], __ATOMIC_ACQUIRE);
++		unsigned f = __atomic_load_n(&nx144_result[5], __ATOMIC_ACQUIRE);
++		snprintf(out, capacity, "LOOK0 f6=%d dir=%u/%d file=%u/%d open=%u graft=%u", rc,
++		    d >> 16, d >> 16 ? (int)(d & 65535U) : -1,
++		    f >> 16, f >> 16 ? (int)(f & 65535U) : -1, opens, grafts);
++		return;
++	}
 +	static const char *const labels[] = { "other", "preboot", "cryptex", "cryptex1", "dir", "file" };
 +	int used = snprintf(out, capacity, "PID1_NAMEI stage=%u", stage);
 +	for (unsigned i = 0; i < 6 && used >= 0 && used < capacity; ++i) {

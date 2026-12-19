@@ -8,6 +8,11 @@ headers=r"""
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>
+static int rc6=-1;
+int nx147_open_status(unsigned *opens, unsigned *grafts){
+    *opens=6; *grafts=0;
+    return rc6;
+}
 static const char *strnstr(const char *s,const char *needle,size_t n){
     const char *p=strstr(s,needle);
     return p && p-s+strlen(needle)<=n?p:NULL;
@@ -16,6 +21,14 @@ static const char *strnstr(const char *s,const char *needle,size_t n){
 test=r"""
 int main(void){
     char msg[240];
+    nx144_report(msg,sizeof(msg),0);
+    assert(!strcmp(msg,"LOOK0 f6=-1 dir=0/-1 file=0/-1 open=6 graft=0"));
+    rc6=2;
+    nx144_finish(4,2);
+    nx144_report(msg,sizeof(msg),0);
+    assert(!strcmp(msg,"LOOK0 f6=2 dir=1/2 file=0/-1 open=6 graft=0"));
+    assert(strlen(msg)<64);
+    nx144_first[4]=nx144_sequence=nx144_result[4]=0;
     nx144_report(msg,sizeof(msg),1);
     assert(strstr(msg,"preboot=0/0/-1"));
     const char *paths[]={"/dev/null","/private/preboot","/private/preboot/Cryptexes/OS","cryptex1/current","/System/Library/Caches/com.apple.dyld/","dyld_shared_cache_arm64.01"};
@@ -24,6 +37,9 @@ int main(void){
         assert(k==i);
         nx144_finish(k,0);
     }
+    rc6=0;
+    nx144_report(msg,sizeof(msg),0);
+    assert(!strcmp(msg,"LOOK0 f6=0 dir=1/0 file=1/0 open=6 graft=0"));
     nx144_finish(2,2);
     nx144_report(msg,sizeof(msg),2);
     assert(!strcmp(msg,"PID1_NAMEI stage=2 other=1/1/0 preboot=2/1/0 cryptex=3/2/2 cryptex1=4/1/0 dir=5/1/0 file=6/1/0"));
