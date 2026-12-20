@@ -25,8 +25,11 @@ static int nx721j_read_system_version(mount_t m,vfs_context_t ctx,int role){
 static mount_t nx137_os=source,nx137_system=source+1;
 static unsigned nx141_attempts, nx112_gate=2, nx152_total=1, nx113_total=6;
 static struct {unsigned ready, length; int rc; char suffix[49];} nx126_files[256];
+static vnode_t rootvnode=&puts_count;
+static const char *nx179_source(mount_t mp){assert(mp==&puts_count);return "/dev/md0";}
 static int vnode_lookup(const char *p,int flags,vnode_t *vp,vfs_context_t ctx){
     assert(ctx==source && !flags);
+    if(os_visible && !strcmp(p,"/System/Library/CoreServices"))return 2;
     if(os_visible && !strncmp(p,"/mnt",4)){*vp=nx137_os;return 0;}
     if(os_visible && !strcmp(p,"/System/Library/CoreServices/SystemVersion.plist"))return 2;
     if(strstr(p,"/System/Cryptexes/"))return 2;
@@ -250,12 +253,16 @@ int main(void){
     nx171_route='M'; nx172_done=0;
     nx171_sample(source);
     nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"AGRRRR:md0/2"));
+    nx179_ready=0; nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"CM2/0/0/-1/14"));
     nx171_route='S'; os_visible=1; nx171_sample(source); nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"AGRRNO:md0/2"));
+    nx179_ready=0; nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"CS2/1/-2/0/14"));
     nx172_done=13; nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"CS2/1/-2/-9/13") && !nx165_stop());
-    hash_rc=5; nx171_sample(source); nx163_followup(msg,sizeof(msg));
+    hash_rc=5; nx171_sample(source); nx179_ready=0; nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"CS2/1/-2/5/14")); os_visible=0;
     assert(nx165_stop()); nx113_total=300; nx171_route=0; nx172_done=0;
     nx126_files[135].rc=0;
