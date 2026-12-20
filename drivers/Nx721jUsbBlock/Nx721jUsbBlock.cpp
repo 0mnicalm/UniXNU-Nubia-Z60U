@@ -39,6 +39,7 @@ extern "C" void nx125_live(char *, int);
 extern "C" int nx157_trigger(void);
 extern "C" int nx162_stop(void);
 extern "C" int nx165_stop(void);
+extern "C" int nx176_wait(unsigned);
 extern "C" void nx175_usb(unsigned);
 extern "C" void nx163_followup(char *, int);
 extern "C" void nx160_checkpoint(char *, int);
@@ -1042,6 +1043,9 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 nx160_checkpoint(summary, sizeof(summary));
                 if (!note(summary)) return;
                 for (unsigned retry = 0; retry < 40 && !nx165_stop(); ++retry) IOSleep(1);
+                for (unsigned tick = 0; nx176_wait(tick); ++tick) IOSleep(1);
+                IOSleep(1);
+                IOSleep(1);
                 nx163_followup(summary, sizeof(summary));
                 if (!note(summary)) return;
                 char check[160];

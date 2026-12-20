@@ -230,6 +230,16 @@ int main(void){
     nx175_usb(0); nx175_usb(2); nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"QS2:OSW.F1/=1"));
     nx175_reads=nx175_fail=0;
+    assert(!nx176_wait(0)); nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"Z5I0:OSW.I0"));
+    nx175_usb(0);
+    for(unsigned t=0;t<20;t++) assert(nx176_wait(t));
+    assert(!nx176_wait(20)); nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"Z5W20:OSW.B0"));
+    assert(nx176_wait(0)); nx175_usb(1); nx175_usb(0);
+    assert(!nx176_wait(1)); nx172_done=7; nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"Z5R1:OSNWB1"));
+    nx175_usb(1); nx176_armed=0; nx175_reads=0;
     nx171_route='M'; nx172_done=0;
     nx171_sample(source);
     nx163_followup(msg,sizeof(msg));
