@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1170 @@
+@@ -2607,6 +2749,1187 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1199,6 +1199,7 @@
 +	__atomic_fetch_add(&nx176_seq, 1U, __ATOMIC_RELEASE);
 +}
 +static int nx174_result[5];
++static int nx178_standard, nx178_hash;
 +static char
 +nx171_match(const char *path)
 +{
@@ -1220,6 +1221,16 @@
 +		nx174_result[i] = nx151_parent(paths[i], ctx, os, system);
 +		__atomic_store_n(&nx172_done, 2 * i + 2, __ATOMIC_RELEASE);
 +	}
++	__atomic_store_n(&nx172_done, 11U, __ATOMIC_RELEASE);
++	nx178_standard = nx151_parent("/System/Library/CoreServices/SystemVersion.plist", ctx, os, system);
++	__atomic_store_n(&nx172_done, 12U, __ATOMIC_RELEASE);
++	if (os && nx174_result[4] == 1) {
++		__atomic_store_n(&nx172_done, 13U, __ATOMIC_RELEASE);
++		nx178_hash = nx721j_read_system_version(os, ctx, 1);
++	} else {
++		nx178_hash = -1;
++	}
++	__atomic_store_n(&nx172_done, 14U, __ATOMIC_RELEASE);
 +}
 +static void
 +nx151_sample(vfs_context_t ctx, int result)
@@ -1274,7 +1285,7 @@
 +int
 +nx165_stop(void)
 +{
-+	return __atomic_load_n(&nx172_done, __ATOMIC_ACQUIRE) == 10 ||
++	return __atomic_load_n(&nx172_done, __ATOMIC_ACQUIRE) == 14 ||
 +	    __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE) > 152 || nx157_trigger() == 2;
 +}
 +void nx163_followup(char *, int);
@@ -1319,6 +1330,12 @@
 +		unsigned busy = __atomic_load_n(&nx175_busy, __ATOMIC_ACQUIRE);
 +		unsigned reads = __atomic_load_n(&nx175_reads, __ATOMIC_RELAXED);
 +		char io = __atomic_load_n(&nx175_fail, __ATOMIC_RELAXED) ? 'F' : busy ? 'B' : 'I';
++		if (done >= 10) {
++			snprintf(out, capacity, "C%c%d/%d/%d/%d/%u", nx171_route, version,
++			    nx174_result[4], done >= 12 ? nx178_standard : -9,
++			    done >= 14 ? nx178_hash : -9, done);
++			return;
++		}
 +		if (nx176_armed) {
 +			unsigned seq = __atomic_load_n(&nx176_seq, __ATOMIC_ACQUIRE);
 +			char change = !(nx176_first & 1U) ? 'I' : seq == nx176_first ? 'W' : 'R';
@@ -1633,7 +1650,7 @@
  }
  
  int
-@@ -4578,8 +5721,61 @@
+@@ -4578,8 +5738,61 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1695,7 +1712,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5976,19 @@
+@@ -4836,6 +5993,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1715,7 +1732,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15664,7 @@
+@@ -14511,7 +15681,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),

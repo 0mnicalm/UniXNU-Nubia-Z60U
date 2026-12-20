@@ -17,12 +17,18 @@ int nx153_exit_snapshot(unsigned *ns,unsigned *status,uint64_t *code){
 static int rc6=-1;
 typedef void *mount_t, *vnode_t, *vfs_context_t;
 #define NULLVP NULL
-static int source[2], puts_count;
+static int source[2], puts_count, os_visible, hash_rc;
+static int nx721j_read_system_version(mount_t m,vfs_context_t ctx,int role){
+    assert(m==source && ctx==source && role==1);
+    return hash_rc;
+}
 static mount_t nx137_os=source,nx137_system=source+1;
 static unsigned nx141_attempts, nx112_gate=2, nx152_total=1, nx113_total=6;
 static struct {unsigned ready, length; int rc; char suffix[49];} nx126_files[256];
 static int vnode_lookup(const char *p,int flags,vnode_t *vp,vfs_context_t ctx){
     assert(ctx==source && !flags);
+    if(os_visible && !strncmp(p,"/mnt",4)){*vp=nx137_os;return 0;}
+    if(os_visible && !strcmp(p,"/System/Library/CoreServices/SystemVersion.plist"))return 2;
     if(strstr(p,"/System/Cryptexes/"))return 2;
     *vp=strstr(p,"/private/")?nx137_system:(void *)&puts_count;
     return 0;
@@ -216,11 +222,11 @@ int main(void){
     nx113_total=152;
     nx174_result[0]=1; nx174_result[1]=2; nx174_result[2]=-2; nx174_result[3]=-5; nx174_result[4]=1;
     const char *expected[]={".....","W....","O....","OW...","OS...","OSW..","OSN..","OSNW.","OSNE.","OSNEW","OSNEO"};
-    for(unsigned step=0;step<=10;step++){
+    for(unsigned step=0;step<10;step++){
         nx172_done=step;
         nx163_followup(msg,sizeof(msg));
         assert(!strncmp(msg,"QS2:",4) && !strncmp(msg+4,expected[step],5) && !strcmp(msg+9,"I0/=1"));
-        assert(nx165_stop()==(step==10));
+        assert(!nx165_stop());
     }
     nx172_done=3; nx175_usb(0); nx175_usb(1);
     nx172_done=7; nx175_usb(0); nx163_followup(msg,sizeof(msg));
@@ -240,11 +246,17 @@ int main(void){
     assert(!nx176_wait(1)); nx172_done=9; nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"YOSNEWB1:7R1"));
     nx175_usb(1); nx172_done=10; nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"YOSNEOI2:7R1")); nx176_armed=0; nx175_reads=0;
+    assert(!strcmp(msg,"CS2/1/-9/-9/10")); nx176_armed=0; nx175_reads=0;
     nx171_route='M'; nx172_done=0;
     nx171_sample(source);
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"QM2:XXXXXI0/=1"));
+    assert(!strcmp(msg,"CM2/0/0/-1/14"));
+    nx171_route='S'; os_visible=1; nx171_sample(source); nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"CS2/1/-2/0/14"));
+    nx172_done=13; nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"CS2/1/-2/-9/13") && !nx165_stop());
+    hash_rc=5; nx171_sample(source); nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"CS2/1/-2/5/14")); os_visible=0;
     assert(nx165_stop()); nx113_total=300; nx171_route=0; nx172_done=0;
     nx126_files[135].rc=0;
     nx160_checkpoint(msg,sizeof(msg));
