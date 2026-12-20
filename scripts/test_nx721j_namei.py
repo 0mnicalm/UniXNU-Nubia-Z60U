@@ -17,6 +17,8 @@ int nx153_exit_snapshot(unsigned *ns,unsigned *status,uint64_t *code){
 static int rc6=-1;
 typedef void *mount_t, *vnode_t, *vfs_context_t;
 #define NULLVP NULL
+static char sample_tag;
+static char nx184_pid1(unsigned *svc){*svc=sample_tag=='S'?0xffe1:0;return sample_tag;}
 static int source[2], puts_count, os_visible, hash_rc;
 static int nx721j_read_system_version(mount_t m,vfs_context_t ctx,int role){
     assert(m==source && ctx==source && role==1);
@@ -282,13 +284,13 @@ int main(void){
     nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"J38a89fe:other.plist/-") && nx165_stop());
     nx182_early(msg,sizeof(msg)); assert(!strcmp(msg,"B3S138"));
-    exited=0; nx113_total=300; nx162_daemons=0;
+    exited=0; nx113_total=300; nx162_daemons=0; sample_tag='R';
     nx163_followup(msg,sizeof(msg));
-    assert(!strncmp(msg,"J80098fe:",9) && nx165_stop());
-    nx113_total=152; nx126_files[136].rc=2; nx126_files[151].rc=2;
+    assert(!strcmp(msg,"K0R0000+") && nx165_stop());
+    sample_tag='S'; nx113_total=152; nx126_files[136].rc=2; nx126_files[151].rc=2;
     strcpy(nx126_files[151].suffix,"/FeatureFlags/Settings.plist");
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"J4988802:SystemVersion.plist/Settings.plist"));
+    assert(!strcmp(msg,"K0Sffe1=") && strlen(msg)==8);
     nx113_total=300; nx126_files[151].rc=0;
     nx126_files[136].ready=0; nx162_daemons=1; nx171_route=0;
     nx126_files[135].rc=0;

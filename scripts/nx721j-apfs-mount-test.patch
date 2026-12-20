@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1259 @@
+@@ -2607,6 +2749,1275 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1134,6 +1134,16 @@
 +{
 +	return mp->mnt_vfsstat.f_mntfromname;
 +}
++static char
++nx184_pid1(unsigned *svc)
++{
++	extern char nx184_probe(task_t, unsigned *);
++	proc_t process = proc_find(1);
++	if (!process) return 'P';
++	char tag = nx184_probe(proc_task(process), svc);
++	proc_rele(process);
++	return tag;
++}
 +static unsigned nx152_before, nx152_pid1;
 +static unsigned nx179_ready;
 +static char nx179_view[32];
@@ -1366,6 +1376,12 @@
 +	    next == -1 ? 'W' : next == 0 ? 'Y' : 'E';
 +	int version = nx163_rc(135);
 +	if (version == 0 && nx171_route == 'S') {
++		if (count >= 152 && rc >= 0) {
++			unsigned svc = 0;
++			char tag = nx184_pid1(&svc);
++			snprintf(out, capacity, "K%u%c%04x%c", flags, tag, svc, count > 152 ? '+' : '=');
++			return;
++		}
 +		unsigned last = count > 256 ? 256 : count;
 +		while (last && nx163_rc(last - 1) != 0) --last;
 +		int tail = count && count <= 256 ? nx163_rc(count - 1) : -2;
@@ -1722,7 +1738,7 @@
  }
  
  int
-@@ -4578,8 +5810,61 @@
+@@ -4578,8 +5826,65 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1749,7 +1765,11 @@
 +		}
 +		if (slot == 135) nx171_route = nx171_path = nx171_match(path);
 +		if (slot >= 135 && slot <= 151) nx169_group[slot - 135] = nx169_classify(path);
-+		if (slot == 151) nx167_kind = nx167_match(path);
++		if (slot == 151) {
++			extern void nx184_mark(void);
++			nx184_mark();
++			nx167_kind = nx167_match(path);
++		}
 +		nx126_capture(slot, path);
 +		if (path[0] && strnstr(path, "/LaunchDaemons", copied)) {
 +			__atomic_store_n(&nx162_daemons, 1U, __ATOMIC_RELEASE);
@@ -1784,7 +1804,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +6065,19 @@
+@@ -4836,6 +6085,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1804,7 +1824,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15753,7 @@
+@@ -14511,7 +15773,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
@@ -1865,10 +1885,57 @@
  
  #include <mach-o/loader.h>
  #include <kdp/kdp_dyld.h>
-@@ -7686,6 +7691,95 @@
+@@ -7686,6 +7691,142 @@
  	return task->all_image_info_addr;
  }
  
++static uint64_t nx184_tid;
++void nx184_mark(void);
++void
++nx184_mark(void)
++{
++	__atomic_store_n(&nx184_tid, thread_tid(current_thread()), __ATOMIC_RELEASE);
++}
++char nx184_probe(task_t task, unsigned *svc);
++char
++nx184_probe(task_t task, unsigned *svc)
++{
++	*svc = 0;
++#if defined(__arm64__)
++	uint64_t tid = __atomic_load_n(&nx184_tid, __ATOMIC_ACQUIRE);
++	if (!tid) return 'U';
++	thread_t thread = THREAD_NULL, candidate;
++	task_lock(task);
++	queue_iterate(&task->threads, candidate, thread_t, task_threads) {
++		if (thread_tid(candidate) != tid) continue;
++		thread = candidate;
++		thread_reference(thread);
++		break;
++	}
++	task_unlock(task);
++	if (thread == THREAD_NULL) return 'X';
++	spl_t s = splsched();
++	thread_lock(thread);
++	unsigned state = thread->state;
++	char tag = (state & TH_RUN) ? 'R' : 'O';
++	if ((state & (TH_WAIT | TH_RUN)) == TH_WAIT) {
++		tag = 'W';
++		const struct arm_saved_state *regs = get_user_regs(thread);
++		if (regs && is_saved_state64(regs)) {
++			*svc = (unsigned)get_saved_state_reg(regs, 16) & 0xffffU;
++			tag = 'S';
++		}
++	}
++	thread_unlock(thread);
++	splx(s);
++	thread_deallocate(thread);
++	return tag;
++#else
++	(void)task;
++	return 'U';
++#endif
++}
++
 +int nx721j_usb_apfs_task_sample(task_t task, char *info, char *stack_log, int capacity, int *stack_length);
 +
 +int
