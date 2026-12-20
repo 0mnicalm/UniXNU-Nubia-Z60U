@@ -270,12 +270,17 @@ int main(void){
     strcpy(nx126_files[136].suffix,"/tmp/other.plist");
     nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"P0137/136/2:other.plist") && !nx165_stop());
+    nx182_early(msg,sizeof(msg)); assert(!strcmp(msg,"B0S137"));
+    nx126_files[135].rc=-1; nx182_early(msg,sizeof(msg)); assert(!strcmp(msg,"B0W137"));
+    nx126_files[135].rc=2; nx182_early(msg,sizeof(msg)); assert(!strcmp(msg,"B0E137"));
+    nx126_files[135].rc=0;
     nx126_files[136].rc=0; nx162_daemons=1;
     nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"P1137/137/0:other.plist") && nx165_stop());
     exited=1; nx113_total=138;
     nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"P3138/137/-2:-") && nx165_stop());
+    nx182_early(msg,sizeof(msg)); assert(!strcmp(msg,"B3S138"));
     exited=0; nx113_total=300; nx162_daemons=0;
     nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"P0300/152/-2:-") && nx165_stop());

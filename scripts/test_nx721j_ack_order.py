@@ -12,7 +12,7 @@ static bool pending;
 static const char *sampleText;
 static int target, reason;
 static int nx157_trigger(){return delay>=target ? reason : 0;}
-static char logs[7][240];
+static char logs[8][240];
 static bool note(const char *line) {
     strcpy(logs[sent++],line);
     return sent!=failAt;
@@ -32,10 +32,10 @@ static void nx160_checkpoint(char *out,int size){
     assert(samples==2 && sent==2);
     snprintf(out,size,"R00/134/0/-2");
 }
-static int nx176_wait(unsigned tick){assert(sent==3);return target==99 && tick<20;}
-static int nx165_stop(){assert(sent==3);return reason==2 || (target!=99 && delay>=16);}
+static void nx182_early(char *out,int size){assert(sent==3);snprintf(out,size,"B0S137");}
+static int nx165_stop(){assert(sent==3 || sent==4);return reason==2 || (target!=99 && delay>=16);}
 static void nx163_followup(char *out,int size){
-    assert(sent==3);
+    assert(sent==4);
     snprintf(out,size,"F00152/0:example");
 }
 static void IOSleep(int ms){assert(samples<=2 && ms==1);delay+=ms;}
@@ -46,20 +46,21 @@ static void run(){
 int main(){
     for(int i=0;i<2;i++){
         samples=checks=delay=sent=0; pending=i; target=i?20:3; reason=1; run();
-        assert(sent==6+i && delay==18);
+        assert(sent==7+i && delay==16);
         assert(!strcmp(logs[0],i?"W0/8 STEP 1":"W1/3 STEP 1"));
         assert(!strcmp(logs[1],i?"L04STEP 2":"L10STEP 2"));
         assert(!strcmp(logs[2],"R00/134/0/-2"));
-        assert(!strcmp(logs[3],"F00152/0:example"));
-        if(i)assert(!strcmp(logs[4],"c2=pending"));
-        assert(!strcmp(logs[i+4],"c2=198/1/-1/12"));
-        assert(!strcmp(logs[i+5],"ACK_PATH original"));
+        assert(!strcmp(logs[3],"B0S137"));
+        assert(!strcmp(logs[4],"F00152/0:example"));
+        if(i)assert(!strcmp(logs[5],"c2=pending"));
+        assert(!strcmp(logs[i+5],"c2=198/1/-1/12"));
+        assert(!strcmp(logs[i+6],"ACK_PATH original"));
     }
     samples=checks=delay=sent=0; pending=false; target=99; reason=1; run();
-    assert(delay==156 && sent==6);
+    assert(delay==30 && sent==7);
     for(int why=1;why<=2;++why){
         samples=checks=delay=sent=0; pending=false; target=10; reason=why; run();
-        assert(delay==(why==1?18:12) && sent==6);
+        assert(delay==(why==1?16:10) && sent==7);
         assert(!strcmp(logs[0],"W0/8 STEP 1"));
         assert(!strcmp(logs[1],why==1?"L12STEP 2":"L22STEP 2"));
     }

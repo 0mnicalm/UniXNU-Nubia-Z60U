@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1239 @@
+@@ -2607,6 +2749,1250 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1314,6 +1314,17 @@
 +	unsigned seen = __atomic_load_n(&nx162_daemons, __ATOMIC_ACQUIRE);
 +	snprintf(out, capacity, "R%d%u/%u/%d/%d", nx157_trigger() == 2, seen, count, nx163_rc(133), nx163_rc(134));
 +}
++void nx182_early(char *, int);
++void
++nx182_early(char *out, int capacity)
++{
++	unsigned count = __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE);
++	unsigned seen = __atomic_load_n(&nx162_daemons, __ATOMIC_ACQUIRE);
++	unsigned flags = (nx157_trigger() == 2 ? 2U : 0U) | (seen != 0);
++	int rc = nx163_rc(135);
++	char status = rc == -2 ? 'U' : rc == -1 ? 'W' : rc ? 'E' : nx171_route == 'S' ? 'S' : 'O';
++	snprintf(out, capacity, "B%u%c%u", flags, status, count);
++}
 +int nx165_stop(void);
 +int
 +nx165_stop(void)
@@ -1702,7 +1713,7 @@
  }
  
  int
-@@ -4578,8 +5790,61 @@
+@@ -4578,8 +5801,61 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1764,7 +1775,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +6045,19 @@
+@@ -4836,6 +6056,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1784,7 +1795,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15733,7 @@
+@@ -14511,7 +15744,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
