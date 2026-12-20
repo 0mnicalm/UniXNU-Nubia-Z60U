@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1224 @@
+@@ -2607,6 +2749,1239 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1318,6 +1318,10 @@
 +int
 +nx165_stop(void)
 +{
++	if (nx163_rc(135) == 0 && nx171_route == 'S') {
++		return __atomic_load_n(&nx162_daemons, __ATOMIC_ACQUIRE) ||
++		    __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE) >= 200 || nx157_trigger() == 2;
++	}
 +	return __atomic_load_n(&nx172_done, __ATOMIC_ACQUIRE) == 14 ||
 +	    __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE) > 152 || nx157_trigger() == 2;
 +}
@@ -1350,6 +1354,17 @@
 +	char state = count < 152 ? 'L' : count == 152 ? '=' : next == -2 ? '?' :
 +	    next == -1 ? 'W' : next == 0 ? 'Y' : 'E';
 +	int version = nx163_rc(135);
++	if (version == 0 && nx171_route == 'S') {
++		unsigned last = count > 256 ? 256 : count;
++		while (last && nx163_rc(last - 1) != 0) --last;
++		int tail = count && count <= 256 ? nx163_rc(count - 1) : -2;
++		const char *base = tail == -2 ? "-" : nx126_files[count - 1].suffix;
++		for (const char *p = base; *p; ++p) {
++			if (*p == '/' && p[1]) base = p + 1;
++		}
++		snprintf(out, capacity, "P%u%u/%u/%d:%s", flags, count, last, tail, base);
++		return;
++	}
 +	if (version != -2 && nx171_route) {
 +		unsigned done = version < 0 ? 0 : __atomic_load_n(&nx172_done, __ATOMIC_ACQUIRE);
 +		if (__atomic_load_n(&nx179_ready, __ATOMIC_ACQUIRE)) {
@@ -1687,7 +1702,7 @@
  }
  
  int
-@@ -4578,8 +5775,61 @@
+@@ -4578,8 +5790,61 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1737,7 +1752,7 @@
 +	int result = nx113_open1(ctx, ndp, uflags, vap, fp_init, initarg, retval, authfd);
 +	if (nx151_dir && result == ENOENT) nx151_sample(ctx, result);
 +	if (slot < 256) __atomic_store_n(&nx126_files[slot].rc, result, __ATOMIC_RELEASE);
-+	if (nx171_path) nx171_sample(ctx);
++	if (nx171_path && (result || nx171_path != 'S')) nx171_sample(ctx);
 +	if (route) {
 +		__atomic_store_n(&nx113_error, result, __ATOMIC_RELEASE);
 +	}
@@ -1749,7 +1764,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +6030,19 @@
+@@ -4836,6 +6045,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1769,7 +1784,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15718,7 @@
+@@ -14511,7 +15733,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
