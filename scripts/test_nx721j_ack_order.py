@@ -9,6 +9,8 @@ test=r"""
 static constexpr int mountLogCapacity=240;
 static int samples, checks, delay, sent, failAt;
 static bool pending;
+static int target, reason;
+static int nx157_trigger(){return delay>=target ? reason : 0;}
 static char logs[6][240];
 static bool note(const char *line) {
     strcpy(logs[sent++],line);
@@ -21,7 +23,7 @@ static bool nx123_compact(char *out, int size, unsigned index) {
     return true;
 }
 static void nx144_report(char *out,int size,unsigned stage) {
-    assert(!stage && sent>0 && delay==1);
+    assert(!stage && delay<=8);
     snprintf(out,size,"STEP %d",++samples);
 }
 static void IOSleep(int ms){assert(samples==0);delay+=ms;}
@@ -31,16 +33,17 @@ static void run(){
 }
 int main(){
     for(int i=0;i<2;i++){
-        samples=checks=delay=sent=0; pending=i; run();
-        assert(sent==4+i && delay==1);
-        if(i)assert(!strcmp(logs[0],"c2=pending"));
-        assert(!strcmp(logs[i],"c2=198/1/-1/12"));
-        assert(!strcmp(logs[i+1],"STEP 1"));
-        assert(!strcmp(logs[i+2],"LATE STEP 2"));
+        samples=checks=delay=sent=0; pending=i; target=i?20:3; reason=1; run();
+        assert(sent==4+i && delay==(i?8:3));
+        assert(!strcmp(logs[0],i?"W0/8 STEP 1":"W1/3 STEP 1"));
+        assert(!strcmp(logs[1],"LATE STEP 2"));
+        if(i)assert(!strcmp(logs[2],"c2=pending"));
+        assert(!strcmp(logs[i+2],"c2=198/1/-1/12"));
         assert(!strcmp(logs[i+3],"ACK_PATH original"));
     }
-    sent=samples=delay=0;failAt=1;run();
-    assert(sent==1 && !samples && !delay);
+    sent=samples=delay=0;failAt=1;target=0;reason=2;run();
+    assert(sent==1 && samples==1 && !delay);
+    assert(!strcmp(logs[0],"W2/0 STEP 1"));
 }
 """
 with tempfile.TemporaryDirectory() as d:

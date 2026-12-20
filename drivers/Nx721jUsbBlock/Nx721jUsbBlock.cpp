@@ -36,6 +36,7 @@ extern "C" int nx721j_usb_apfs_image4_sample(char *log, int capacity);
 extern "C" void nx113_report(char *, int);
 extern "C" void nx120_report(char *, int);
 extern "C" void nx125_live(char *, int);
+extern "C" int nx157_trigger(void);
 extern "C" int nx123_compact(char *, int, unsigned);
 extern "C" int nx128_sixth(char *, int);
 extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *, const char *), void *);
@@ -1002,22 +1003,28 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 }
                 nx128_sixth(summary, sizeof(summary));
                 snprintf(message, sizeof(message), "ACK_PATH %s", summary);
-                // Preserve ACK_PATH in message. Sample exit state only after the
-                // second shared-region result has crossed the USB transport.
+                // Preserve ACK_PATH while prioritizing the later open snapshot.
+                unsigned waits = 0;
+                int trigger = nx157_trigger();
+                while (!trigger && waits < 8) {
+                  IOSleep(1);
+                  ++waits;
+                  trigger = nx157_trigger();
+                }
+                nx144_report(summary, sizeof(summary), 0);
+                char first[mountLogCapacity];
+                snprintf(first, sizeof(first), "W%d/%u %s", trigger, waits, summary);
+                if (!note(first)) return;
+                nx144_report(summary, sizeof(summary), 0);
+                char late[mountLogCapacity];
+                snprintf(late, sizeof(late), "LATE %s", summary);
+                if (!note(late)) return;
                 char check[160];
                 bool haveCheck = nx123_compact(check, sizeof(check), 1);
                 if (!note(haveCheck ? check : "c2=pending")) return;
                 if (!haveCheck && nx123_compact(check, sizeof(check), 1)) {
                   if (!note(check)) return;
                 }
-                // Spend the delay before the first path record, while USB is live.
-                IOSleep(1);
-                nx144_report(summary, sizeof(summary), 0);
-                if (!note(summary)) return;
-                nx144_report(summary, sizeof(summary), 0);
-                char late[mountLogCapacity];
-                snprintf(late, sizeof(late), "LATE %s", summary);
-                if (!note(late)) return;
                 if (!note(message)) return;
                 nx141_report(summary, sizeof(summary), 0);
                 if (!note(summary)) return;

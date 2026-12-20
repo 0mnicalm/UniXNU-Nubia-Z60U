@@ -110,6 +110,14 @@ int main(void){
     strcpy(nx126_files[90].suffix,"/missing");
     nx144_report(msg,sizeof(msg),0);
     assert(!strcmp(msg,"TAIL n93 93/0:/ok"));
+    assert(!nx157_trigger());
+    nx126_files[134].ready=1; nx126_files[134].rc=-1;
+    assert(!nx157_trigger());
+    nx126_files[134].rc=2;
+    assert(nx157_trigger()==1);
+    exited=1; assert(nx157_trigger()==2); exited=0;
+    nx126_files[134].rc=0;
+    assert(nx157_trigger()==1);
     nx113_total=135;
     nx126_files[134].ready=1;
     strcpy(nx126_files[134].suffix,"/success.dylib");
