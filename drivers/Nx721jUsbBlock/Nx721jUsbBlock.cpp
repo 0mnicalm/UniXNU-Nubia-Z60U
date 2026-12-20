@@ -1037,7 +1037,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 for (unsigned retry = 0; retry < 2 && !nx162_stop(); ++retry) IOSleep(1);
                 nx160_checkpoint(summary, sizeof(summary));
                 if (!note(summary)) return;
-                for (unsigned retry = 0; retry < 4 && !nx165_stop(); ++retry) IOSleep(1);
+                for (unsigned retry = 0; retry < 40 && !nx165_stop(); ++retry) IOSleep(1);
                 nx163_followup(summary, sizeof(summary));
                 if (!note(summary)) return;
                 char check[160];
