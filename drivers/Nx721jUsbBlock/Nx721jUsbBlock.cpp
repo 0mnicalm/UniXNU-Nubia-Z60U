@@ -1027,6 +1027,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 nx144_report(summary, sizeof(summary), 0);
                 char late[mountLogCapacity];
                 snprintf(late, sizeof(late), "L%d%u%s", lateTrigger, lateWaits, summary);
+                // Reserve the next fragment for open 135. Keep exit reasons intact.
+                if (summary[0] == 'O' && __builtin_strlen(late) > 16) late[16] = 0;
                 if (!note(late)) return;
                 nx160_checkpoint(summary, sizeof(summary));
                 if (!note(summary)) return;

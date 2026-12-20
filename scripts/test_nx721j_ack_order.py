@@ -9,6 +9,7 @@ test=r"""
 static constexpr int mountLogCapacity=240;
 static int samples, checks, delay, sent, failAt;
 static bool pending;
+static const char *sampleText;
 static int target, reason;
 static int nx157_trigger(){return delay>=target ? reason : 0;}
 static char logs[6][240];
@@ -24,7 +25,7 @@ static bool nx123_compact(char *out, int size, unsigned index) {
 }
 static void nx144_report(char *out,int size,unsigned stage) {
     assert(!stage && delay<=(samples ? 12 : 8));
-    snprintf(out,size,"STEP %d",++samples);
+    ++samples; snprintf(out,size,"%s", sampleText ? sampleText : (samples==1?"STEP 1":"STEP 2"));
 }
 static void nx160_checkpoint(char *out,int size){
     assert(samples==2 && sent==2);
@@ -52,6 +53,13 @@ int main(){
         assert(!strcmp(logs[0],"W0/8 STEP 1"));
         assert(!strcmp(logs[1],why==1?"L12STEP 2":"L22STEP 2"));
     }
+    samples=checks=delay=sent=0; target=0; reason=1;
+    sampleText="O107/107/0:libremovefile.dylib"; run();
+    assert(strlen(logs[1])==16 && !strncmp(logs[1],"L10O107/107/0:",14));
+    samples=checks=delay=sent=0;
+    sampleText="X135/135/2:6/1/10:exit"; run();
+    assert(!strcmp(logs[1]+3,sampleText));
+    sampleText=nullptr;
     sent=samples=delay=0;failAt=1;target=0;reason=2;run();
     assert(sent==1 && samples==1 && !delay);
     assert(!strcmp(logs[0],"W2/0 STEP 1"));

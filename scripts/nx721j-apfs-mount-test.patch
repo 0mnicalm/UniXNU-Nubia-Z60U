@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1024 @@
+@@ -2607,6 +2749,1038 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1182,7 +1182,21 @@
 +	for (const char *p = name; *p; ++p) {
 +		if (*p == '/' && p[1]) name = p + 1;
 +	}
-+	snprintf(out, capacity, "P%d/%u/%d:%s", nx157_trigger() == 2, count, ready ? rc : -2, name);
++	unsigned pairs = 0, same = 0;
++	// Compare opens 27..34 against 100..107 only when full paths were retained.
++	for (unsigned i = 26; i < 34; ++i) {
++		unsigned j = i + 73;
++		if (!__atomic_load_n(&nx126_files[i].ready, __ATOMIC_ACQUIRE) ||
++		    !__atomic_load_n(&nx126_files[j].ready, __ATOMIC_ACQUIRE)) continue;
++		int a = __atomic_load_n(&nx126_files[i].rc, __ATOMIC_ACQUIRE);
++		int b = __atomic_load_n(&nx126_files[j].rc, __ATOMIC_ACQUIRE);
++		if (a == -1 || b == -1 || !nx126_files[i].length || !nx126_files[j].length ||
++		    nx126_files[i].length >= sizeof(nx126_files[i].suffix) ||
++		    nx126_files[j].length >= sizeof(nx126_files[j].suffix)) continue;
++		++pairs;
++		if (a == b && !strcmp(nx126_files[i].suffix, nx126_files[j].suffix)) ++same;
++	}
++	snprintf(out, capacity, "P%d/%u/%d/%u%u:%s", nx157_trigger() == 2, count, ready ? rc : -2, same, pairs, name);
 +}
 +int nx151_report(char *, int);
 +int
@@ -1487,7 +1501,7 @@
  }
  
  int
-@@ -4578,8 +5575,53 @@
+@@ -4578,8 +5589,53 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1541,7 +1555,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5822,19 @@
+@@ -4836,6 +5836,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1561,7 +1575,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15510,7 @@
+@@ -14511,7 +15524,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
