@@ -209,23 +209,23 @@ int main(void){
     nx171_route='S';
     nx126_files[135].rc=-1;
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"MS-1:0:9/9?1"));
+    assert(!strcmp(msg,"HS-1:....?1"));
     nx126_files[135].rc=2;
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"MS2:0:9/9?1"));
-    nx171_mnt=-2; nx172_done=1;
-    nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"MS2:1:-2/9?1"));
-    nx171_alt=1; nx172_done=2;
-    nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"MS2:2:-2/1?1"));
+    assert(!strcmp(msg,"HS2:....?1"));
+    nx113_total=152;
+    nx174_result[0]=1; nx174_result[1]=2; nx174_result[2]=-2; nx174_result[3]=-5;
+    const char *expected[]={"....","W...","O...","OW..","OS..","OSW.","OSN.","OSNW","OSNE"};
+    for(unsigned step=0;step<=8;step++){
+        nx172_done=step;
+        nx163_followup(msg,sizeof(msg));
+        assert(!strncmp(msg,"HS2:",4) && !strncmp(msg+4,expected[step],4) && !strcmp(msg+8,"=1"));
+        assert(nx165_stop()==(step==8));
+    }
+    nx171_route='M'; nx172_done=0;
     nx171_sample(source);
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"MS2:2:0/0?1"));
-    nx171_route='M'; nx171_sample(source);
-    nx171_mnt=1; nx171_alt=-2; nx113_total=152;
-    nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"MM2:2:1/-2=1"));
+    assert(!strcmp(msg,"HM2:XXXX=1"));
     assert(nx165_stop()); nx113_total=300; nx171_route=0; nx172_done=0;
     nx126_files[135].rc=0;
     nx160_checkpoint(msg,sizeof(msg));
