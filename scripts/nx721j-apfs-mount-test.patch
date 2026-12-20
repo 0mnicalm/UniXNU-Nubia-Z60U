@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1076 @@
+@@ -2607,6 +2749,1089 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1227,14 +1227,27 @@
 +	unsigned seen = __atomic_load_n(&nx162_daemons, __ATOMIC_ACQUIRE);
 +	int rc = nx163_rc(151);
 +	static const char digits[] = "0123456789ABCDEFGH";
-+	unsigned groups[5] = {0};
++	unsigned pos = 0;
++	const char *name = "-";
++	int result = -2;
 +	for (unsigned i = 135; i <= 151; ++i) {
-+		if ((i == 151 ? rc : nx163_rc(i)) != -2) ++groups[nx169_group[i - 135]];
++		int r = i == 151 ? rc : nx163_rc(i);
++		if (r == -2 || nx169_group[i - 135] != 4) continue;
++		pos = i - 134;
++		result = r;
++		name = nx126_files[i].suffix;
++		if (!*name) name = "<empty>";
++		for (const char *p = name; *p; ++p) {
++			if (*p == '/' && p[1]) name = p + 1;
++		}
++		break;
 +	}
 +	char kind = rc == -2 ? 'U' : nx167_kind;
 +	unsigned flags = (nx157_trigger() == 2 ? 2U : 0U) | (seen != 0);
-+	snprintf(out, capacity, "G%c%u%u%c%c%c%c%c/%d", kind, flags, count,
-+	    digits[groups[0]], digits[groups[1]], digits[groups[2]], digits[groups[3]], digits[groups[4]], nx163_rc(152));
++	int next = nx163_rc(152);
++	char state = count < 152 ? 'L' : count == 152 ? '=' : next == -2 ? '?' :
++	    next == -1 ? 'W' : next == 0 ? 'Y' : 'E';
++	snprintf(out, capacity, "T%u%c%c%d:%s/%c%u", flags, digits[pos], state, result, name, kind, count);
 +}
 +int nx151_report(char *, int);
 +int
@@ -1539,7 +1552,7 @@
  }
  
  int
-@@ -4578,8 +5627,58 @@
+@@ -4578,8 +5640,58 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1598,7 +1611,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5879,19 @@
+@@ -4836,6 +5892,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1618,7 +1631,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15567,7 @@
+@@ -14511,7 +15580,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
