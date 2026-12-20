@@ -56,7 +56,7 @@ int main(){
         assert(!strcmp(logs[i+5],"ACK_PATH original"));
     }
     samples=checks=delay=sent=0; pending=false; target=99; reason=1; run();
-    assert(delay==76 && sent==6);
+    assert(delay==156 && sent==6);
     for(int why=1;why<=2;++why){
         samples=checks=delay=sent=0; pending=false; target=10; reason=why; run();
         assert(delay==(why==1?18:12) && sent==6);

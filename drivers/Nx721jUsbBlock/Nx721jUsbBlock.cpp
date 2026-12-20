@@ -1042,7 +1042,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 for (unsigned retry = 0; retry < 2 && !nx162_stop(); ++retry) IOSleep(1);
                 nx160_checkpoint(summary, sizeof(summary));
                 if (!note(summary)) return;
-                for (unsigned retry = 0; retry < 40 && !nx165_stop(); ++retry) IOSleep(1);
+                for (unsigned retry = 0; retry < 120 && !nx165_stop(); ++retry) IOSleep(1);
                 for (unsigned tick = 0; nx176_wait(tick); ++tick) IOSleep(1);
                 IOSleep(1);
                 IOSleep(1);
