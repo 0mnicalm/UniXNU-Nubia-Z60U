@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1069 @@
+@@ -2607,6 +2749,1076 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1130,6 +1130,17 @@
 +	__atomic_store_n(&nx126_files[slot].ready, 1U, __ATOMIC_RELEASE);
 +}
 +static unsigned nx152_before, nx152_pid1;
++static unsigned char nx169_group[17];
++static unsigned char
++nx169_classify(const char *path)
++{
++	if (!strncmp(path, "/System/Library/FeatureFlags/", sizeof("/System/Library/FeatureFlags/") - 1)) return 0;
++	if (!strncmp(path, "/Library/Preferences/FeatureFlags/", sizeof("/Library/Preferences/FeatureFlags/") - 1)) return 1;
++	size_t n = strlen(path);
++	if (strnstr(path, "/FeatureFlags/", n)) return 2;
++	if (n >= 6 && !strcmp(path + n - 6, ".dylib")) return 3;
++	return 4;
++}
 +static char nx167_kind;
 +static char
 +nx167_match(const char *path)
@@ -1216,18 +1227,14 @@
 +	unsigned seen = __atomic_load_n(&nx162_daemons, __ATOMIC_ACQUIRE);
 +	int rc = nx163_rc(151);
 +	static const char digits[] = "0123456789ABCDEFGH";
-+	unsigned missing = 0, ok = 0, pending = 0, other = 0;
++	unsigned groups[5] = {0};
 +	for (unsigned i = 135; i <= 151; ++i) {
-+		int result = i == 151 ? rc : nx163_rc(i);
-+		if (result == 2) ++missing;
-+		else if (result == 0) ++ok;
-+		else if (result < 0) ++pending;
-+		else ++other;
++		if ((i == 151 ? rc : nx163_rc(i)) != -2) ++groups[nx169_group[i - 135]];
 +	}
 +	char kind = rc == -2 ? 'U' : nx167_kind;
 +	unsigned flags = (nx157_trigger() == 2 ? 2U : 0U) | (seen != 0);
-+	snprintf(out, capacity, "D%c%u%u%c%c%c%c/%d", kind, flags, count,
-+	    digits[missing], digits[ok], digits[pending], digits[other], nx163_rc(152));
++	snprintf(out, capacity, "G%c%u%u%c%c%c%c%c/%d", kind, flags, count,
++	    digits[groups[0]], digits[groups[1]], digits[groups[2]], digits[groups[3]], digits[groups[4]], nx163_rc(152));
 +}
 +int nx151_report(char *, int);
 +int
@@ -1532,7 +1539,7 @@
  }
  
  int
-@@ -4578,8 +5620,57 @@
+@@ -4578,8 +5627,58 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1556,6 +1563,7 @@
 +			__atomic_fetch_add(&nx125_copy_errors, 1, __ATOMIC_RELAXED);
 +			path[0] = 0;
 +		}
++		if (slot >= 135 && slot <= 151) nx169_group[slot - 135] = nx169_classify(path);
 +		if (slot == 151) nx167_kind = nx167_match(path);
 +		nx126_capture(slot, path);
 +		if (path[0] && strnstr(path, "/LaunchDaemons", copied)) {
@@ -1590,7 +1598,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5871,19 @@
+@@ -4836,6 +5879,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1610,7 +1618,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15559,7 @@
+@@ -14511,7 +15567,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
