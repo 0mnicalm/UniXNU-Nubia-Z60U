@@ -1047,7 +1047,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 if (!note(summary)) return;
                 for (unsigned retry = 0; retry < 12 && !nx165_stop(); ++retry) IOSleep(1);
                 nx163_followup(summary, sizeof(summary));
-                if (!note(summary)) return;
+                if (summary[0] == 'J' && __builtin_strlen(summary) > 8 && summary[8] == ':') {
+                  summary[8] = 0;
+                  if (!note(summary) || !note(summary + 9)) return;
+                } else if (!note(summary)) return;
                 char check[160];
                 bool haveCheck = nx123_compact(check, sizeof(check), 1);
                 if (!note(haveCheck ? check : "c2=pending")) return;

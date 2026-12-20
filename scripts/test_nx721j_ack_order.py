@@ -12,7 +12,7 @@ static bool pending;
 static const char *sampleText;
 static int target, reason;
 static int nx157_trigger(){return delay>=target ? reason : 0;}
-static char logs[8][240];
+static char logs[9][240];
 static bool note(const char *line) {
     strcpy(logs[sent++],line);
     return sent!=failAt;
@@ -36,7 +36,7 @@ static void nx182_early(char *out,int size){assert(sent==3);snprintf(out,size,"B
 static int nx165_stop(){assert(sent==3 || sent==4);return reason==2 || (target!=99 && delay>=16);}
 static void nx163_followup(char *out,int size){
     assert(sent==4);
-    snprintf(out,size,"F00152/0:example");
+    snprintf(out,size,target==99?"J4988802:SystemVersion.plist/Settings.plist":"F00152/0:example");
 }
 static void IOSleep(int ms){assert(samples<=2 && ms==1);delay+=ms;}
 static void run(){
@@ -57,7 +57,7 @@ int main(){
         assert(!strcmp(logs[i+6],"ACK_PATH original"));
     }
     samples=checks=delay=sent=0; pending=false; target=99; reason=1; run();
-    assert(delay==30 && sent==7);
+    assert(delay==30 && sent==8 && !strcmp(logs[4],"J4988802") && !strcmp(logs[5],"SystemVersion.plist/Settings.plist"));
     for(int why=1;why<=2;++why){
         samples=checks=delay=sent=0; pending=false; target=10; reason=why; run();
         assert(delay==(why==1?16:10) && sent==7);
