@@ -1015,9 +1015,17 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 char first[mountLogCapacity];
                 snprintf(first, sizeof(first), "W%d/%u %s", trigger, waits, summary);
                 if (!note(first)) return;
+                // Recheck after the first transfer before spending any extra wait.
+                unsigned lateWaits = 0;
+                int lateTrigger = nx157_trigger();
+                while (!lateTrigger && lateWaits < 4) {
+                  IOSleep(1);
+                  ++lateWaits;
+                  lateTrigger = nx157_trigger();
+                }
                 nx144_report(summary, sizeof(summary), 0);
                 char late[mountLogCapacity];
-                snprintf(late, sizeof(late), "L%s", summary);
+                snprintf(late, sizeof(late), "L%d%u%s", lateTrigger, lateWaits, summary);
                 if (!note(late)) return;
                 char check[160];
                 bool haveCheck = nx123_compact(check, sizeof(check), 1);
