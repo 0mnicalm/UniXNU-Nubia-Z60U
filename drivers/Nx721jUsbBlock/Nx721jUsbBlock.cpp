@@ -1017,7 +1017,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 if (!note(first)) return;
                 nx144_report(summary, sizeof(summary), 0);
                 char late[mountLogCapacity];
-                snprintf(late, sizeof(late), "LATE %s", summary);
+                snprintf(late, sizeof(late), "L%s", summary);
                 if (!note(late)) return;
                 char check[160];
                 bool haveCheck = nx123_compact(check, sizeof(check), 1);

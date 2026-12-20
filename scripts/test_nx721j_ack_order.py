@@ -36,7 +36,7 @@ int main(){
         samples=checks=delay=sent=0; pending=i; target=i?20:3; reason=1; run();
         assert(sent==4+i && delay==(i?8:3));
         assert(!strcmp(logs[0],i?"W0/8 STEP 1":"W1/3 STEP 1"));
-        assert(!strcmp(logs[1],"LATE STEP 2"));
+        assert(!strcmp(logs[1],"LSTEP 2"));
         if(i)assert(!strcmp(logs[2],"c2=pending"));
         assert(!strcmp(logs[i+2],"c2=198/1/-1/12"));
         assert(!strcmp(logs[i+3],"ACK_PATH original"));

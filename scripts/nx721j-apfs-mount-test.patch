@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1008 @@
+@@ -2607,6 +2749,1011 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1196,12 +1196,15 @@
 +		if (value) break;
 +	}
 +	const char *path = chosen ? nx126_files[chosen - 1].suffix : "-";
++	for (const char *scan = path; *scan; ++scan) {
++		if (*scan == '/' && scan[1]) path = scan + 1;
++	}
 +	size_t length = strlen(path);
 +	if (length > 26) path += length - 26;
 +	if (exited) {
-+		snprintf(out, capacity, "EXIT %u/%llu/%x n%u %u/%d:%s", ns, (unsigned long long)code, status, count, chosen, rc, path);
++		snprintf(out, capacity, "X%u/%u/%d:%u/%llu/%x:%s", count, chosen, rc, ns, (unsigned long long)code, status, path);
 +	} else {
-+		snprintf(out, capacity, "TAIL n%u %u/%d:%s", count, chosen, rc, path);
++		snprintf(out, capacity, "O%u/%u/%d:%s", count, chosen, rc, path);
 +	}
 +	return 1;
 +}
@@ -1471,7 +1474,7 @@
  }
  
  int
-@@ -4578,8 +5559,53 @@
+@@ -4578,8 +5562,53 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1525,7 +1528,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5806,19 @@
+@@ -4836,6 +5809,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1545,7 +1548,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15494,7 @@
+@@ -14511,7 +15497,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
