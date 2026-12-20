@@ -37,6 +37,7 @@ extern "C" void nx113_report(char *, int);
 extern "C" void nx120_report(char *, int);
 extern "C" void nx125_live(char *, int);
 extern "C" int nx157_trigger(void);
+extern "C" void nx160_checkpoint(char *, int);
 extern "C" int nx123_compact(char *, int, unsigned);
 extern "C" int nx128_sixth(char *, int);
 extern "C" int nx721j_pair_check(const char *, const char *, char *, int, int, void (*)(void *, const char *), void *);
@@ -1027,6 +1028,8 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 char late[mountLogCapacity];
                 snprintf(late, sizeof(late), "L%d%u%s", lateTrigger, lateWaits, summary);
                 if (!note(late)) return;
+                nx160_checkpoint(summary, sizeof(summary));
+                if (!note(summary)) return;
                 char check[160];
                 bool haveCheck = nx123_compact(check, sizeof(check), 1);
                 if (!note(haveCheck ? check : "c2=pending")) return;

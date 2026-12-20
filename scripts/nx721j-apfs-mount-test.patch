@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1011 @@
+@@ -2607,6 +2749,1024 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1171,6 +1171,19 @@
 +	if (!__atomic_load_n(&nx126_files[134].ready, __ATOMIC_ACQUIRE)) return 0;
 +	return __atomic_load_n(&nx126_files[134].rc, __ATOMIC_ACQUIRE) != -1;
 +}
++void nx160_checkpoint(char *, int);
++void
++nx160_checkpoint(char *out, int capacity)
++{
++	unsigned ready = __atomic_load_n(&nx126_files[134].ready, __ATOMIC_ACQUIRE);
++	int rc = ready ? __atomic_load_n(&nx126_files[134].rc, __ATOMIC_ACQUIRE) : -1;
++	unsigned count = __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE);
++	const char *name = ready ? nx126_files[134].suffix : "-";
++	for (const char *p = name; *p; ++p) {
++		if (*p == '/' && p[1]) name = p + 1;
++	}
++	snprintf(out, capacity, "P%d/%u/%d:%s", nx157_trigger() == 2, count, ready ? rc : -2, name);
++}
 +int nx151_report(char *, int);
 +int
 +nx151_report(char *out, int capacity)
@@ -1474,7 +1487,7 @@
  }
  
  int
-@@ -4578,8 +5562,53 @@
+@@ -4578,8 +5575,53 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1528,7 +1541,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5809,19 @@
+@@ -4836,6 +5822,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1548,7 +1561,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15497,7 @@
+@@ -14511,7 +15510,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
