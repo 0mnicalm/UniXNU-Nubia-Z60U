@@ -37,6 +37,7 @@ extern "C" void nx113_report(char *, int);
 extern "C" void nx120_report(char *, int);
 extern "C" void nx125_live(char *, int);
 extern "C" int nx157_trigger(void);
+extern "C" int nx162_stop(void);
 extern "C" void nx160_checkpoint(char *, int);
 extern "C" int nx123_compact(char *, int, unsigned);
 extern "C" int nx128_sixth(char *, int);
@@ -1015,6 +1016,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 nx144_report(summary, sizeof(summary), 0);
                 char first[mountLogCapacity];
                 snprintf(first, sizeof(first), "W%d/%u %s", trigger, waits, summary);
+                if (summary[0] == 'O' && __builtin_strlen(first) > 24) first[24] = 0;
                 if (!note(first)) return;
                 // Recheck after the first transfer before spending any extra wait.
                 unsigned lateWaits = 0;
@@ -1030,6 +1032,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 // Reserve the next fragment for open 135. Keep exit reasons intact.
                 if (summary[0] == 'O' && __builtin_strlen(late) > 16) late[16] = 0;
                 if (!note(late)) return;
+                for (unsigned retry = 0; retry < 2 && !nx162_stop(); ++retry) IOSleep(1);
                 nx160_checkpoint(summary, sizeof(summary));
                 if (!note(summary)) return;
                 char check[160];

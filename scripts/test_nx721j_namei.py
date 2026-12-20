@@ -111,7 +111,7 @@ int main(void){
     nx144_report(msg,sizeof(msg),0);
     assert(!strcmp(msg,"O93/93/0:ok"));
     nx160_checkpoint(msg,sizeof(msg));
-    assert(!strcmp(msg,"P0/93/-2/00:-"));
+    assert(!strcmp(msg,"Q00/93/-2/0/-2:-"));
     nx113_total=132;
     nx126_files[131].ready=1;
     strcpy(nx126_files[131].suffix,"/usr/lib/system/libexample.dylib");
@@ -124,11 +124,11 @@ int main(void){
     nx113_total=135;
     strcpy(nx126_files[134].suffix,"/usr/lib/test.dylib");
     nx160_checkpoint(msg,sizeof(msg));
-    assert(!strcmp(msg,"P0/135/-1/00:test.dylib"));
+    assert(!strcmp(msg,"Q00/135/-1/135/-1:test.dylib"));
     nx126_files[134].rc=2;
     exited=1;
     nx160_checkpoint(msg,sizeof(msg));
-    assert(!strcmp(msg,"P1/135/2/00:test.dylib"));
+    assert(!strcmp(msg,"Q10/135/2/135/2:test.dylib"));
     exited=0;
     assert(nx157_trigger()==1);
     exited=1; assert(nx157_trigger()==2); exited=0;
@@ -143,20 +143,17 @@ int main(void){
     strcpy(nx126_files[130].suffix,"/missing.dylib");
     nx144_report(msg,sizeof(msg),0);
     assert(!strcmp(msg,"O135/131/2:missing.dylib"));
-    nx113_total=300;
+    assert(!nx162_stop());
+    nx113_total=136; nx162_daemons=1;
+    assert(nx162_stop());
+    nx126_files[135].ready=1; nx126_files[135].rc=2;
+    strcpy(nx126_files[135].suffix,"/System/Library/LaunchDaemons");
     nx160_checkpoint(msg,sizeof(msg));
-    assert(!strcmp(msg,"P0/300/0/00:success.dylib"));
-    for(int i=26;i<34;i++){
-        nx126_files[i].ready=1; nx126_files[i].length=4;
-        strcpy(nx126_files[i].suffix,"/lib");
-        nx126_files[i+73]=nx126_files[i];
-    }
+    assert(!strcmp(msg,"Q01/136/0/136/2:LaunchDaemons"));
+    assert(strchr(msg,':')-msg<16);
+    nx113_total=300; nx126_files[135].rc=0;
     nx160_checkpoint(msg,sizeof(msg));
-    assert(!strcmp(msg,"P0/300/0/88:success.dylib"));
-    nx126_files[100].length=49; nx126_files[101].rc=2;
-    nx126_files[102].rc=-1; strcpy(nx126_files[103].suffix,"/alt");
-    nx160_checkpoint(msg,sizeof(msg));
-    assert(!strcmp(msg,"P0/300/0/46:success.dylib"));
+    assert(!strcmp(msg,"Q01/300/0/136/0:LaunchDaemons"));
     nx126_files[255].ready=1; nx126_files[255].rc=-1;
     nx144_report(msg,sizeof(msg),0);
     assert(!strcmp(msg,"O300/131/2:missing.dylib"));
