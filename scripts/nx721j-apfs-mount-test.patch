@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1089 @@
+@@ -2607,6 +2749,1114 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1164,6 +1164,26 @@
 +	vnode_put(vp);
 +	return result;
 +}
++static char nx171_route;
++static int nx171_std, nx171_mnt, nx171_alt;
++static char
++nx171_match(const char *path)
++{
++	if (!strcmp(path, "/System/Library/CoreServices/SystemVersion.plist")) return 'S';
++	if (!strcmp(path, "/mnt/System/Library/CoreServices/SystemVersion.plist")) return 'M';
++	return 0;
++}
++static void
++nx171_sample(vfs_context_t ctx, char route)
++{
++	mount_t os = __atomic_load_n(&nx137_os, __ATOMIC_ACQUIRE);
++	mount_t system = __atomic_load_n(&nx137_system, __ATOMIC_ACQUIRE);
++	nx171_std = nx151_parent("/System/Library/CoreServices", ctx, os, system);
++	nx171_mnt = nx151_parent("/mnt/System/Library/CoreServices", ctx, os, system);
++	nx171_alt = nx151_parent(route == 'S' ? "/mnt/System/Library/CoreServices/SystemVersion.plist" :
++	    "/System/Library/CoreServices/SystemVersion.plist", ctx, os, system);
++	nx171_route = route;
++}
 +static void
 +nx151_sample(vfs_context_t ctx, int result)
 +{
@@ -1247,6 +1267,11 @@
 +	int next = nx163_rc(152);
 +	char state = count < 152 ? 'L' : count == 152 ? '=' : next == -2 ? '?' :
 +	    next == -1 ? 'W' : next == 0 ? 'Y' : 'E';
++	int version = nx163_rc(135);
++	if (version >= 0 && nx171_route) {
++		snprintf(out, capacity, "V%c%d:%d/%d/%d%c%u", nx171_route, version, nx171_std, nx171_mnt, nx171_alt, state, flags);
++		return;
++	}
 +	snprintf(out, capacity, "T%u%c%c%d:%s/%c%u", flags, digits[pos], state, result, name, kind, count);
 +}
 +int nx151_report(char *, int);
@@ -1552,7 +1577,7 @@
  }
  
  int
-@@ -4578,8 +5640,58 @@
+@@ -4578,8 +5665,61 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1567,6 +1592,7 @@
 +	unsigned route = 0;
 +	unsigned slot = 256;
 +	int nx151_dir = 0;
++	char nx171_path = 0;
 +	if (__atomic_load_n(&nx112_gate, __ATOMIC_ACQUIRE) == 2 &&
 +	    proc_pid(vfs_context_proc(ctx)) == 1 && UIO_SEG_IS_USER_SPACE(ndp->ni_segflg)) {
 +		char path[256];
@@ -1576,6 +1602,7 @@
 +			__atomic_fetch_add(&nx125_copy_errors, 1, __ATOMIC_RELAXED);
 +			path[0] = 0;
 +		}
++		if (slot == 135) nx171_path = nx171_match(path);
 +		if (slot >= 135 && slot <= 151) nx169_group[slot - 135] = nx169_classify(path);
 +		if (slot == 151) nx167_kind = nx167_match(path);
 +		nx126_capture(slot, path);
@@ -1598,6 +1625,7 @@
 +		}
 +	}
 +	int result = nx113_open1(ctx, ndp, uflags, vap, fp_init, initarg, retval, authfd);
++	if (nx171_path) nx171_sample(ctx, nx171_path);
 +	if (nx151_dir && result == ENOENT) nx151_sample(ctx, result);
 +	if (slot < 256) __atomic_store_n(&nx126_files[slot].rc, result, __ATOMIC_RELEASE);
 +	if (route) {
@@ -1611,7 +1639,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +5892,19 @@
+@@ -4836,6 +5920,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1631,7 +1659,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15580,7 @@
+@@ -14511,7 +15608,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
