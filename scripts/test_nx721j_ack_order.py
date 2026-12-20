@@ -34,7 +34,7 @@ static void nx160_checkpoint(char *out,int size){
 }
 static void nx163_followup(char *out,int size){
     assert(sent==3);
-    snprintf(out,size,"S0/135/0");
+    snprintf(out,size,"T00152/0:example");
 }
 static void IOSleep(int ms){assert(samples<=2 && ms==1);delay+=ms;}
 static void run(){
@@ -48,7 +48,7 @@ int main(){
         assert(!strcmp(logs[0],i?"W0/8 STEP 1":"W1/3 STEP 1"));
         assert(!strcmp(logs[1],i?"L04STEP 2":"L10STEP 2"));
         assert(!strcmp(logs[2],"R00/134/0/-2"));
-        assert(!strcmp(logs[3],"S0/135/0"));
+        assert(!strcmp(logs[3],"T00152/0:example"));
         if(i)assert(!strcmp(logs[4],"c2=pending"));
         assert(!strcmp(logs[i+4],"c2=198/1/-1/12"));
         assert(!strcmp(logs[i+5],"ACK_PATH original"));
@@ -61,7 +61,7 @@ int main(){
     }
     samples=checks=delay=sent=0; target=0; reason=1;
     sampleText="O107/107/0:libremovefile.dylib"; run();
-    assert(strlen(logs[0])==24 && strlen(logs[1])==16 && !strncmp(logs[1],"L10O107/107/0:",14));
+    assert(strlen(logs[0])==16 && strlen(logs[1])==16 && !strncmp(logs[1],"L10O107/107/0:",14));
     samples=checks=delay=sent=0;
     sampleText="X135/135/2:6/1/10:exit"; run();
     assert(!strcmp(logs[1]+3,sampleText));

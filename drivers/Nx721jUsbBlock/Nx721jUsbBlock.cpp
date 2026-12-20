@@ -1017,7 +1017,7 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 nx144_report(summary, sizeof(summary), 0);
                 char first[mountLogCapacity];
                 snprintf(first, sizeof(first), "W%d/%u %s", trigger, waits, summary);
-                if (summary[0] == 'O' && __builtin_strlen(first) > 24) first[24] = 0;
+                if (summary[0] == 'O' && __builtin_strlen(first) > 16) first[16] = 0;
                 if (!note(first)) return;
                 // Recheck after the first transfer before spending any extra wait.
                 unsigned lateWaits = 0;
