@@ -209,23 +209,31 @@ int main(void){
     nx171_route='S';
     nx126_files[135].rc=-1;
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"HS-1:....?1"));
+    assert(!strcmp(msg,"QS-1:....I0/?1"));
     nx126_files[135].rc=2;
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"HS2:....?1"));
+    assert(!strcmp(msg,"QS2:....I0/?1"));
     nx113_total=152;
     nx174_result[0]=1; nx174_result[1]=2; nx174_result[2]=-2; nx174_result[3]=-5;
     const char *expected[]={"....","W...","O...","OW..","OS..","OSW.","OSN.","OSNW","OSNE"};
     for(unsigned step=0;step<=8;step++){
         nx172_done=step;
         nx163_followup(msg,sizeof(msg));
-        assert(!strncmp(msg,"HS2:",4) && !strncmp(msg+4,expected[step],4) && !strcmp(msg+8,"=1"));
+        assert(!strncmp(msg,"QS2:",4) && !strncmp(msg+4,expected[step],4) && !strcmp(msg+8,"I0/=1"));
         assert(nx165_stop()==(step==8));
     }
+    nx172_done=3; nx175_usb(0); nx175_usb(1);
+    nx172_done=5; nx175_usb(0); nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"QS2:OSW.B0/=1"));
+    nx175_usb(1); nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"QS2:OSW.I1/=1"));
+    nx175_usb(0); nx175_usb(2); nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"QS2:OSW.F1/=1"));
+    nx175_reads=nx175_fail=0;
     nx171_route='M'; nx172_done=0;
     nx171_sample(source);
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"HM2:XXXX=1"));
+    assert(!strcmp(msg,"QM2:XXXXI0/=1"));
     assert(nx165_stop()); nx113_total=300; nx171_route=0; nx172_done=0;
     nx126_files[135].rc=0;
     nx160_checkpoint(msg,sizeof(msg));

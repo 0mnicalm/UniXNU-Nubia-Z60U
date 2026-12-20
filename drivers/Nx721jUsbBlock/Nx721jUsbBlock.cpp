@@ -39,6 +39,7 @@ extern "C" void nx125_live(char *, int);
 extern "C" int nx157_trigger(void);
 extern "C" int nx162_stop(void);
 extern "C" int nx165_stop(void);
+extern "C" void nx175_usb(unsigned);
 extern "C" void nx163_followup(char *, int);
 extern "C" void nx160_checkpoint(char *, int);
 extern "C" int nx123_compact(char *, int, unsigned);
@@ -674,7 +675,10 @@ static IOReturn readUsbBlocks(void *context, UInt64 block, UInt32 count, void *d
   if (!transport->online) {
     return kIOReturnNoDevice;
   }
-  if (transport->read(block, count, destination)) {
+  nx175_usb(0);
+  const bool received = transport->read(block, count, destination);
+  nx175_usb(received ? 1U : 2U);
+  if (received) {
     __atomic_fetch_add(&completedUsbBlocks, count, __ATOMIC_RELAXED);
     if (block == 2192314 && count == 7 && __atomic_load_n(&cacheWatch, __ATOMIC_ACQUIRE)) {
       if (!transport->report(0x4e5a0131)) return kIOReturnIOError;
