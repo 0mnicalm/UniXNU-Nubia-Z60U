@@ -32,9 +32,10 @@ static void nx160_checkpoint(char *out,int size){
     assert(samples==2 && sent==2);
     snprintf(out,size,"R00/134/0/-2");
 }
+static int nx165_stop(){assert(sent==3);return reason==2 || delay>=16;}
 static void nx163_followup(char *out,int size){
     assert(sent==3);
-    snprintf(out,size,"T00152/0:example");
+    snprintf(out,size,"F00152/0:example");
 }
 static void IOSleep(int ms){assert(samples<=2 && ms==1);delay+=ms;}
 static void run(){
@@ -44,18 +45,18 @@ static void run(){
 int main(){
     for(int i=0;i<2;i++){
         samples=checks=delay=sent=0; pending=i; target=i?20:3; reason=1; run();
-        assert(sent==6+i && delay==(i?14:5));
+        assert(sent==6+i && delay==(i?16:9));
         assert(!strcmp(logs[0],i?"W0/8 STEP 1":"W1/3 STEP 1"));
         assert(!strcmp(logs[1],i?"L04STEP 2":"L10STEP 2"));
         assert(!strcmp(logs[2],"R00/134/0/-2"));
-        assert(!strcmp(logs[3],"T00152/0:example"));
+        assert(!strcmp(logs[3],"F00152/0:example"));
         if(i)assert(!strcmp(logs[4],"c2=pending"));
         assert(!strcmp(logs[i+4],"c2=198/1/-1/12"));
         assert(!strcmp(logs[i+5],"ACK_PATH original"));
     }
     for(int why=1;why<=2;++why){
         samples=checks=delay=sent=0; pending=false; target=10; reason=why; run();
-        assert(delay==(why==1?12:10) && sent==6);
+        assert(delay==(why==1?16:10) && sent==6);
         assert(!strcmp(logs[0],"W0/8 STEP 1"));
         assert(!strcmp(logs[1],why==1?"L12STEP 2":"L22STEP 2"));
     }
