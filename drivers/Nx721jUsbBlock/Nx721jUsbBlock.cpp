@@ -39,6 +39,8 @@ extern "C" void nx125_live(char *, int);
 extern "C" int nx157_trigger(void);
 extern "C" int nx162_stop(void);
 extern "C" int nx165_stop(void);
+extern "C" int nx187_report(char *, int);
+extern "C" const char *nx187_path(unsigned);
 extern "C" void nx185_sample(unsigned);
 extern "C" void nx182_early(char *, int);
 extern "C" void nx175_usb(unsigned);
@@ -1050,11 +1052,18 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                   IOSleep(1);
                   if (retry == 3 || retry == 7) nx185_sample(retry / 4);
                 }
-                nx163_followup(summary, sizeof(summary));
+                int paths = nx187_report(summary, sizeof(summary));
+                if (!paths) nx163_followup(summary, sizeof(summary));
                 if (summary[0] == 'J' && __builtin_strlen(summary) > 8 && summary[8] == ':') {
                   summary[8] = 0;
                   if (!note(summary) || !note(summary + 9)) return;
                 } else if (!note(summary)) return;
+                for (int i = 0; i < paths; ++i) {
+                  const char *path = nx187_path(i);
+                  if (!path) return;
+                  snprintf(summary, sizeof(summary), "stat%d=%s", i, path);
+                  if (!note(summary)) return;
+                }
                 char check[160];
                 bool haveCheck = nx123_compact(check, sizeof(check), 1);
                 if (!note(haveCheck ? check : "c2=pending")) return;

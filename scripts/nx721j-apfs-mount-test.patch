@@ -1854,7 +1854,62 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15803,7 @@
+@@ -7165,12 +8457,54 @@
+ 	           0, 0, 0, UIO_USERSPACE, AT_FDCWD, 0);
+ }
+ 
++static struct {
++	char path[192];
++	int rc;
++} nx187_calls[3];
++static unsigned nx187_done;
++
++int nx187_report(char *, int);
++int
++nx187_report(char *out, int size)
++{
++	unsigned n = __atomic_load_n(&nx187_done, __ATOMIC_ACQUIRE);
++	if (!n) return 0;
++	const char *first = nx187_calls[0].path;
++	size_t len = strlen(first);
++	snprintf(out, size, "T%u%02x%02x%02x%s", n, (unsigned)nx187_calls[0].rc & 255,
++	    n > 1 ? (unsigned)nx187_calls[1].rc & 255 : 255U,
++	    n > 2 ? (unsigned)nx187_calls[2].rc & 255 : 255U, first + (len > 8 ? len - 8 : 0));
++	return (int)n;
++}
++
++const char *nx187_path(unsigned i);
++const char *
++nx187_path(unsigned i)
++{
++	return i < __atomic_load_n(&nx187_done, __ATOMIC_ACQUIRE) ? nx187_calls[i].path : NULL;
++}
++
+ int
+ stat64(__unused proc_t p, struct stat64_args *uap, __unused int32_t *retval)
+ {
++	if (proc_pid(p) == 1) {
++		extern int nx187_marked(void);
++		unsigned i = __atomic_load_n(&nx187_done, __ATOMIC_RELAXED);
++		if (i < 3 && nx187_marked()) {
++			size_t copied = 0;
++			int e = copyinstr(uap->path, nx187_calls[i].path, sizeof(nx187_calls[i].path), &copied);
++			if (e) snprintf(nx187_calls[i].path, sizeof(nx187_calls[i].path), "<copy:%d>", e);
++			if (!e && !nx187_calls[i].path[0]) snprintf(nx187_calls[i].path, sizeof(nx187_calls[i].path), "<empty>");
++			int rc = fstatat_internal(vfs_context_current(), uap->path, uap->ub,
++			    0, 0, 1, UIO_USERSPACE, AT_FDCWD, 0);
++			nx187_calls[i].rc = rc;
++			__atomic_store_n(&nx187_done, i + 1, __ATOMIC_RELEASE);
++			return rc;
++		}
++	}
+ 	return fstatat_internal(vfs_context_current(), uap->path, uap->ub,
+ 	           0, 0, 1, UIO_USERSPACE, AT_FDCWD, 0);
+ }
+ 
+ /*
+  * stat64_extended: Get file status; can handle large inode numbers; with extended security (ACL).
+@@ -14511,7 +15845,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
@@ -1915,11 +1970,17 @@
  
  #include <mach-o/loader.h>
  #include <kdp/kdp_dyld.h>
-@@ -7686,6 +7691,157 @@
+@@ -7686,6 +7691,163 @@
  	return task->all_image_info_addr;
  }
  
 +static uint64_t nx184_tid;
++int nx187_marked(void);
++int
++nx187_marked(void)
++{
++	return __atomic_load_n(&nx184_tid, __ATOMIC_ACQUIRE) == thread_tid(current_thread());
++}
 +static unsigned nx186_last;
 +void nx186_return(unsigned code, int error);
 +void
