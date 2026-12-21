@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1298 @@
+@@ -2607,6 +2749,1305 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1400,6 +1400,13 @@
 +	int version = nx163_rc(135);
 +	if (version == 0 && nx171_route == 'S') {
 +		if (count >= 152 && rc >= 0) {
++			extern unsigned nx186_read(void);
++			unsigned last_call = nx186_read();
++			if (last_call) {
++				snprintf(out, capacity, "Q%u%03x%02x%x", flags, last_call >> 12,
++				    (last_call >> 4) & 255, last_call & 15);
++				return;
++			}
 +			nx185_sample(2);
 +			snprintf(out, capacity, "N%u%c%c%c%x%x%c", flags, nx185_tags[0], nx185_tags[1],
 +			    nx185_tags[2], nx185_delta(0), nx185_delta(1), count > 152 ? '+' : '=');
@@ -1761,7 +1768,7 @@
  }
  
  int
-@@ -4578,8 +5849,65 @@
+@@ -4578,8 +5856,65 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1827,7 +1834,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +6108,19 @@
+@@ -4836,6 +6115,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1847,7 +1854,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15796,7 @@
+@@ -14511,7 +15803,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
@@ -1908,11 +1915,28 @@
  
  #include <mach-o/loader.h>
  #include <kdp/kdp_dyld.h>
-@@ -7686,6 +7691,140 @@
+@@ -7686,6 +7691,157 @@
  	return task->all_image_info_addr;
  }
  
 +static uint64_t nx184_tid;
++static unsigned nx186_last;
++void nx186_return(unsigned code, int error);
++void
++nx186_return(unsigned code, int error)
++{
++	if (__atomic_load_n(&nx184_tid, __ATOMIC_ACQUIRE) != thread_tid(current_thread())) return;
++	unsigned prev = __atomic_load_n(&nx186_last, __ATOMIC_RELAXED);
++	unsigned key = ((code > 4095 ? 4095 : code) << 8) | (error < 0 || error > 254 ? 255U : (unsigned)error);
++	unsigned n = (prev >> 4) == key ? (prev & 15) : 0;
++	__atomic_store_n(&nx186_last, (key << 4) | (n < 15 ? n + 1 : n), __ATOMIC_RELEASE);
++}
++unsigned nx186_read(void);
++unsigned
++nx186_read(void)
++{
++	return __atomic_load_n(&nx186_last, __ATOMIC_ACQUIRE);
++}
 +void nx184_mark(void);
 +void
 +nx184_mark(void)
@@ -2642,3 +2666,29 @@
  	return error;
  }
  
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -179,7 +179,11 @@
+ 
+ 	AUDIT_SYSCALL_ENTER(code, proc, uthread);
+ 	error = (*(callp->sy_call))(proc, &uthread->uu_arg[0], &(uthread->uu_rval[0]));
+ 	AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
++	if (proc_pid(proc) == 1) {
++		extern void nx186_return(unsigned, int);
++		nx186_return(code, error);
++	}
+ 
+ #if CONFIG_MACF
+ skip_syscall:
+@@ -259,7 +263,11 @@
+ 	assertf(prior == NULL, "thread_set_allocation_name(\"%s\") not cleared", kern_allocation_get_name(prior));
+ #endif /* DEBUG || DEVELOPMENT */
+ 
+ 	AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
++	if (proc_pid(proc) == 1) {
++		extern void nx186_return(unsigned, int);
++		nx186_return(code, error);
++	}
+ 
+ 	/*
+ 	 * Get index into sysent table

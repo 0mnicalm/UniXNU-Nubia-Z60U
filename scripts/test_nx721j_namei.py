@@ -17,6 +17,8 @@ int nx153_exit_snapshot(unsigned *ns,unsigned *status,uint64_t *code){
 static int rc6=-1;
 typedef void *mount_t, *vnode_t, *vfs_context_t;
 #define NULLVP NULL
+static unsigned mock_call;
+unsigned nx186_read(void){return mock_call;}
 static char sample_tag;
 static uint64_t mock_stats[3];
 static char nx184_pid1(uint64_t *stats){memcpy(stats,mock_stats,sizeof(mock_stats));return sample_tag;}
@@ -294,6 +296,10 @@ int main(void){
     strcpy(nx126_files[151].suffix,"/FeatureFlags/Settings.plist");
     nx163_followup(msg,sizeof(msg));
     assert(!strcmp(msg,"N0RRWbc=") && strlen(msg)==8);
+    mock_call=0x15302f;
+    nx163_followup(msg,sizeof(msg));
+    assert(!strcmp(msg,"Q015302f"));
+    mock_call=0;
     nx113_total=300; nx126_files[151].rc=0;
     nx126_files[136].ready=0; nx162_daemons=1; nx171_route=0;
     nx126_files[135].rc=0;
