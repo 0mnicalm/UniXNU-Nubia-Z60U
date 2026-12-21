@@ -18,7 +18,8 @@ static int rc6=-1;
 typedef void *mount_t, *vnode_t, *vfs_context_t;
 #define NULLVP NULL
 static char sample_tag;
-static char nx184_pid1(unsigned *svc){*svc=sample_tag=='S'?0xffe1:0;return sample_tag;}
+static uint64_t mock_stats[3];
+static char nx184_pid1(uint64_t *stats){memcpy(stats,mock_stats,sizeof(mock_stats));return sample_tag;}
 static int source[2], puts_count, os_visible, hash_rc;
 static int nx721j_read_system_version(mount_t m,vfs_context_t ctx,int role){
     assert(m==source && ctx==source && role==1);
@@ -286,11 +287,13 @@ int main(void){
     nx182_early(msg,sizeof(msg)); assert(!strcmp(msg,"B3S138"));
     exited=0; nx113_total=300; nx162_daemons=0; sample_tag='R';
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"K0R0000+") && nx165_stop());
-    sample_tag='S'; nx113_total=152; nx126_files[136].rc=2; nx126_files[151].rc=2;
+    assert(!strcmp(msg,"N0--R00+") && nx165_stop());
+    sample_tag='R'; nx113_total=152;
+    nx185_sample(0); mock_stats[0]=7; mock_stats[1]=1;
+    nx185_sample(1); sample_tag='W'; mock_stats[2]=1; nx126_files[136].rc=2; nx126_files[151].rc=2;
     strcpy(nx126_files[151].suffix,"/FeatureFlags/Settings.plist");
     nx163_followup(msg,sizeof(msg));
-    assert(!strcmp(msg,"K0Sffe1=") && strlen(msg)==8);
+    assert(!strcmp(msg,"N0RRWbc=") && strlen(msg)==8);
     nx113_total=300; nx126_files[151].rc=0;
     nx126_files[136].ready=0; nx162_daemons=1; nx171_route=0;
     nx126_files[135].rc=0;

@@ -32,6 +32,7 @@ static void nx160_checkpoint(char *out,int size){
     assert(samples==2 && sent==2);
     snprintf(out,size,"R00/134/0/-2");
 }
+static void nx185_sample(unsigned i){assert(sent==4 && i<2);}
 static void nx182_early(char *out,int size){assert(sent==3);snprintf(out,size,"B0S137");}
 static int nx165_stop(){assert(sent==3 || sent==4);return reason==2 || (target!=99 && delay>=16);}
 static void nx163_followup(char *out,int size){

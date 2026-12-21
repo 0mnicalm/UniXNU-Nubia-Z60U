@@ -462,7 +462,7 @@
  		}
  		lck_rw_done(&mp->mnt_rwlock);
  		is_rwlock_locked = FALSE;
-@@ -2607,6 +2749,1275 @@
+@@ -2607,6 +2749,1298 @@
  	vnode_put(vp);
  	/* safedounmount consumes the mount ref */
  	return safedounmount(mp, uap->flags, ctx);
@@ -1135,12 +1135,12 @@
 +	return mp->mnt_vfsstat.f_mntfromname;
 +}
 +static char
-+nx184_pid1(unsigned *svc)
++nx184_pid1(uint64_t *stats)
 +{
-+	extern char nx184_probe(task_t, unsigned *);
++	extern char nx184_probe(task_t, uint64_t *);
 +	proc_t process = proc_find(1);
 +	if (!process) return 'P';
-+	char tag = nx184_probe(proc_task(process), svc);
++	char tag = nx184_probe(proc_task(process), stats);
 +	proc_rele(process);
 +	return tag;
 +}
@@ -1346,6 +1346,29 @@
 +	return __atomic_load_n(&nx172_done, __ATOMIC_ACQUIRE) == 14 ||
 +	    __atomic_load_n(&nx113_total, __ATOMIC_ACQUIRE) > 152 || nx157_trigger() == 2;
 +}
++static uint64_t nx185_stats[3][3];
++static char nx185_tags[3] = { '-', '-', '-' };
++void nx185_sample(unsigned index);
++void
++nx185_sample(unsigned index)
++{
++	if (index < 3 && nx163_rc(151) >= 0) {
++		nx185_tags[index] = nx184_pid1(nx185_stats[index]);
++	}
++}
++static unsigned
++nx185_delta(unsigned i)
++{
++	for (unsigned k = i; k <= i + 1; ++k) {
++		char t = nx185_tags[k];
++		if (t != 'W' && t != 'R' && t != 'O') return 0;
++	}
++	unsigned mask = 8;
++	for (unsigned k = 0; k < 3; ++k) {
++		if (nx185_stats[i + 1][k] > nx185_stats[i][k]) mask |= 1U << k;
++	}
++	return mask;
++}
 +void nx163_followup(char *, int);
 +void
 +nx163_followup(char *out, int capacity)
@@ -1377,9 +1400,9 @@
 +	int version = nx163_rc(135);
 +	if (version == 0 && nx171_route == 'S') {
 +		if (count >= 152 && rc >= 0) {
-+			unsigned svc = 0;
-+			char tag = nx184_pid1(&svc);
-+			snprintf(out, capacity, "K%u%c%04x%c", flags, tag, svc, count > 152 ? '+' : '=');
++			nx185_sample(2);
++			snprintf(out, capacity, "N%u%c%c%c%x%x%c", flags, nx185_tags[0], nx185_tags[1],
++			    nx185_tags[2], nx185_delta(0), nx185_delta(1), count > 152 ? '+' : '=');
 +			return;
 +		}
 +		unsigned last = count > 256 ? 256 : count;
@@ -1738,7 +1761,7 @@
  }
  
  int
-@@ -4578,8 +5826,65 @@
+@@ -4578,8 +5849,65 @@
   *
   * XXX Need to implement uid, gid
   */
@@ -1804,7 +1827,7 @@
      struct vnode_attr *vap, fp_initfn_t fp_init, void *initarg, int32_t *retval, int authfd)
  {
  	proc_t p = vfs_context_proc(ctx);
-@@ -4836,6 +6085,19 @@
+@@ -4836,6 +6108,19 @@
  	}
  #endif /* CONFIG_SECLUDED_MEMORY */
  
@@ -1824,7 +1847,7 @@
  	vnode_put(vp);
  
  	/*
-@@ -14511,7 +15773,7 @@
+@@ -14511,7 +15796,7 @@
  	smnt_data.sm_cnp = &snapndp->ni_cnd;
  	error = mount_common(mp->mnt_vfsstat.f_fstypename, pvp, vp,
  	    &dirndp->ni_cnd, CAST_USER_ADDR_T(&smnt_data), flags & (MNT_DONTBROWSE | MNT_IGNORE_OWNERSHIP),
@@ -1885,7 +1908,7 @@
  
  #include <mach-o/loader.h>
  #include <kdp/kdp_dyld.h>
-@@ -7686,6 +7691,142 @@
+@@ -7686,6 +7691,140 @@
  	return task->all_image_info_addr;
  }
  
@@ -1896,11 +1919,11 @@
 +{
 +	__atomic_store_n(&nx184_tid, thread_tid(current_thread()), __ATOMIC_RELEASE);
 +}
-+char nx184_probe(task_t task, unsigned *svc);
++char nx184_probe(task_t task, uint64_t *stats);
 +char
-+nx184_probe(task_t task, unsigned *svc)
++nx184_probe(task_t task, uint64_t *stats)
 +{
-+	*svc = 0;
++	stats[0] = stats[1] = stats[2] = 0;
 +#if defined(__arm64__)
 +	uint64_t tid = __atomic_load_n(&nx184_tid, __ATOMIC_ACQUIRE);
 +	if (!tid) return 'U';
@@ -1920,14 +1943,12 @@
 +	char tag = (state & TH_RUN) ? 'R' : 'O';
 +	if ((state & (TH_WAIT | TH_RUN)) == TH_WAIT) {
 +		tag = 'W';
-+		const struct arm_saved_state *regs = get_user_regs(thread);
-+		if (regs && is_saved_state64(regs)) {
-+			*svc = (unsigned)get_saved_state_reg(regs, 16) & 0xffffU;
-+			tag = 'S';
-+		}
 +	}
++	stats[1] = __atomic_load_n(&thread->syscalls_unix, __ATOMIC_RELAXED);
++	stats[2] = __atomic_load_n(&thread->syscalls_mach, __ATOMIC_RELAXED);
 +	thread_unlock(thread);
 +	splx(s);
++	stats[0] = recount_thread_time_mach(thread);
 +	thread_deallocate(thread);
 +	return tag;
 +#else

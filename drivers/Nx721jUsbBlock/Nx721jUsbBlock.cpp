@@ -39,6 +39,7 @@ extern "C" void nx125_live(char *, int);
 extern "C" int nx157_trigger(void);
 extern "C" int nx162_stop(void);
 extern "C" int nx165_stop(void);
+extern "C" void nx185_sample(unsigned);
 extern "C" void nx182_early(char *, int);
 extern "C" void nx175_usb(unsigned);
 extern "C" void nx163_followup(char *, int);
@@ -1045,7 +1046,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 for (unsigned retry = 0; retry < 4 && !nx165_stop(); ++retry) IOSleep(1);
                 nx182_early(summary, sizeof(summary));
                 if (!note(summary)) return;
-                for (unsigned retry = 0; retry < 12 && !nx165_stop(); ++retry) IOSleep(1);
+                for (unsigned retry = 0; retry < 12 && !nx165_stop(); ++retry) {
+                  IOSleep(1);
+                  if (retry == 3 || retry == 7) nx185_sample(retry / 4);
+                }
                 nx163_followup(summary, sizeof(summary));
                 if (summary[0] == 'J' && __builtin_strlen(summary) > 8 && summary[8] == ':') {
                   summary[8] = 0;
