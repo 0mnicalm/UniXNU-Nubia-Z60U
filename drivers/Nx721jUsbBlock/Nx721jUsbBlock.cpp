@@ -1054,6 +1054,17 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                 }
                 int paths = nx187_report(summary, sizeof(summary));
                 if (!paths) nx163_followup(summary, sizeof(summary));
+                // The first followup may be the final USB transfer. Keep the
+                // initial Q snapshot, but prioritize a newly completed stat.
+                char earlyCall[9] = {};
+                if (!paths && summary[0] == 'Q') {
+                  __builtin_memcpy(earlyCall, summary, 8);
+                  for (unsigned i = 0; i < 8 && !paths; ++i) {
+                    IOSleep(1);
+                    paths = nx187_report(summary, sizeof(summary));
+                  }
+                  if (!paths) __builtin_memcpy(summary, earlyCall, sizeof(earlyCall));
+                }
                 if (summary[0] == 'J' && __builtin_strlen(summary) > 8 && summary[8] == ':') {
                   summary[8] = 0;
                   if (!note(summary) || !note(summary + 9)) return;
@@ -1063,6 +1074,16 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                   if (!path) return;
                   snprintf(summary, sizeof(summary), "stat%d=%s", i, path);
                   if (!note(summary)) return;
+                }
+                if (earlyCall[0]) {
+                  if (paths) {
+                    if (!note(earlyCall)) return;
+                  } else {
+                    nx163_followup(summary, sizeof(summary));
+                    char lateCall[32];
+                    snprintf(lateCall, sizeof(lateCall), "late=%.16s", summary);
+                    if (!note(lateCall)) return;
+                  }
                 }
                 char check[160];
                 bool haveCheck = nx123_compact(check, sizeof(check), 1);

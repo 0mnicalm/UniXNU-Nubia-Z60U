@@ -33,7 +33,7 @@ static void nx160_checkpoint(char *out,int size){
     snprintf(out,size,"R00/134/0/-2");
 }
 static int nx187_report(char *out,int size){
-    if(target!=98)return 0;
+    if(target!=98 && !(target==97 && delay>=19))return 0;
     snprintf(out,size,"T20200ffile.test");return 2;
 }
 static const char *nx187_path(unsigned i){return i?"/second":"/file.test";}
@@ -41,6 +41,7 @@ static void nx185_sample(unsigned i){assert(sent==4 && i<2);}
 static void nx182_early(char *out,int size){assert(sent==3);snprintf(out,size,"B0S137");}
 static int nx165_stop(){assert(sent==3 || sent==4);return reason==2 || (target!=99 && delay>=16);}
 static void nx163_followup(char *out,int size){
+    if(target==97 || target==96){snprintf(out,size,"Q0147001");return;}
     assert(sent==4);
     snprintf(out,size,target==99?"J4988802:SystemVersion.plist/Settings.plist":"F00152/0:example");
 }
@@ -66,6 +67,10 @@ int main(){
     assert(delay==30 && sent==8 && !strcmp(logs[4],"J4988802") && !strcmp(logs[5],"SystemVersion.plist/Settings.plist"));
     samples=checks=delay=sent=0; target=98; run();
     assert(!strcmp(logs[4],"T20200ffile.test") && !strcmp(logs[5],"stat0=/file.test") && !strcmp(logs[6],"stat1=/second"));
+    samples=checks=delay=sent=0; target=97; run();
+    assert(delay==19 && !strcmp(logs[4],"T20200ffile.test") && !strcmp(logs[7],"Q0147001"));
+    samples=checks=delay=sent=0; target=96; run();
+    assert(delay==24 && !strcmp(logs[4],"Q0147001") && !strcmp(logs[5],"late=Q0147001"));
     for(int why=1;why<=2;++why){
         samples=checks=delay=sent=0; pending=false; target=10; reason=why; run();
         assert(delay==(why==1?16:10) && sent==7);
