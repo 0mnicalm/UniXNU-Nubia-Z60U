@@ -1065,6 +1065,10 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                   }
                   if (!paths) __builtin_memcpy(summary, earlyCall, sizeof(earlyCall));
                 }
+                // A disconnect can leave only the first eight bytes on the host.
+                if (paths && summary[0] == 'T' && __builtin_strlen(summary) > 8) {
+                  if (!note(summary + 8)) return;
+                }
                 if (summary[0] == 'J' && __builtin_strlen(summary) > 8 && summary[8] == ':') {
                   summary[8] = 0;
                   if (!note(summary) || !note(summary + 9)) return;

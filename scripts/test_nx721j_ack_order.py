@@ -66,9 +66,11 @@ int main(){
     samples=checks=delay=sent=0; pending=false; target=99; reason=1; run();
     assert(delay==30 && sent==8 && !strcmp(logs[4],"J4988802") && !strcmp(logs[5],"SystemVersion.plist/Settings.plist"));
     samples=checks=delay=sent=0; target=98; run();
-    assert(!strcmp(logs[4],"T20200ffile.test") && !strcmp(logs[5],"stat0=/file.test") && !strcmp(logs[6],"stat1=/second"));
+    assert(!strcmp(logs[4],"ile.test") && !strcmp(logs[5],"T20200ffile.test") && !strcmp(logs[6],"stat0=/file.test") && !strcmp(logs[7],"stat1=/second"));
     samples=checks=delay=sent=0; target=97; run();
-    assert(delay==19 && !strcmp(logs[4],"T20200ffile.test") && !strcmp(logs[7],"Q0147001"));
+    assert(delay==19 && !strcmp(logs[4],"ile.test") && !strcmp(logs[5],"T20200ffile.test") && !strcmp(logs[8],"Q0147001"));
+    samples=checks=delay=sent=0; target=97; failAt=5; run();
+    assert(sent==5 && !strcmp(logs[4],"ile.test")); failAt=0;
     samples=checks=delay=sent=0; target=96; run();
     assert(delay==24 && !strcmp(logs[4],"Q0147001") && !strcmp(logs[5],"late=Q0147001"));
     for(int why=1;why<=2;++why){
