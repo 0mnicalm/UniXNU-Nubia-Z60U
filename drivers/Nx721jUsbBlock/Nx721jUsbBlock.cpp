@@ -1071,9 +1071,11 @@ unsigned nx721j_usb_run_registration_probe(Nx721jUsbBlockTransport *transport)
                   if (!firstPath) return;
                   size_t length = __builtin_strlen(firstPath);
                   char previous[9] = {};
-                  if (length > 8 && !__builtin_memcmp(firstPath + length - 8, "iphoneos", 8)) {
-                    size_t width = length >= 16 ? 8 : length - 8;
-                    __builtin_memcpy(previous, firstPath + length - 8 - width, width);
+                  constexpr char suffix[] = "c/swift/iphoneos";
+                  constexpr size_t tail = sizeof(suffix) - 1;
+                  if (length > tail && !__builtin_memcmp(firstPath + length - tail, suffix, tail)) {
+                    size_t width = length - tail >= 8 ? 8 : length - tail;
+                    __builtin_memcpy(previous, firstPath + length - tail - width, width);
                     if (!note(previous)) return;
                   } else if (!note("new-tail")) return;
                 }

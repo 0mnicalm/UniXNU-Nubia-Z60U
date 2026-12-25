@@ -36,7 +36,7 @@ static int nx187_report(char *out,int size){
     if(target!=98 && !(target==97 && delay>=19))return 0;
     snprintf(out,size,"T20200ffiphoneos");return 2;
 }
-static const char *firstPath="/test/12345678iphoneos";
+static const char *firstPath="/test/12345678c/swift/iphoneos";
 static const char *nx187_path(unsigned i){return i?"/second":firstPath;}
 static void nx185_sample(unsigned i){assert(sent==4 && i<2);}
 static void nx182_early(char *out,int size){assert(sent==3);snprintf(out,size,"B0S137");}
@@ -67,13 +67,14 @@ int main(){
     samples=checks=delay=sent=0; pending=false; target=99; reason=1; run();
     assert(delay==30 && sent==8 && !strcmp(logs[4],"J4988802") && !strcmp(logs[5],"SystemVersion.plist/Settings.plist"));
     samples=checks=delay=sent=0; target=98; run();
-    assert(!strcmp(logs[4],"12345678") && !strcmp(logs[5],"T20200ffiphoneos") && !strcmp(logs[6],"stat0=/test/12345678iphoneos") && !strcmp(logs[7],"stat1=/second"));
+    assert(!strcmp(logs[4],"12345678") && !strcmp(logs[5],"T20200ffiphoneos") && !strcmp(logs[6],"stat0=/test/12345678c/swift/iphoneos") && !strcmp(logs[7],"stat1=/second"));
     samples=checks=delay=sent=0; target=97; run();
     assert(delay==19 && !strcmp(logs[4],"12345678") && !strcmp(logs[5],"T20200ffiphoneos") && !strcmp(logs[8],"Q0147001"));
     samples=checks=delay=sent=0; target=97; failAt=5; run();
     assert(sent==5 && !strcmp(logs[4],"12345678")); failAt=0;
-    samples=checks=delay=sent=0; firstPath="/iphoneos";run();assert(!strcmp(logs[4],"/"));
-    samples=checks=delay=sent=0; firstPath="/not-same";run();assert(!strcmp(logs[4],"new-tail"));
+    samples=checks=delay=sent=0; firstPath="/c/swift/iphoneos";run();assert(!strcmp(logs[4],"/"));
+    samples=checks=delay=sent=0; firstPath="/test/12345678b/swift/iphoneos";run();assert(!strcmp(logs[4],"new-tail"));
+    samples=checks=delay=sent=0; firstPath="iphoneos";run();assert(!strcmp(logs[4],"new-tail"));
     samples=checks=delay=sent=0; target=96; run();
     assert(delay==24 && !strcmp(logs[4],"Q0147001") && !strcmp(logs[5],"late=Q0147001"));
     for(int why=1;why<=2;++why){
